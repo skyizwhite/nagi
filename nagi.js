@@ -34,9 +34,9 @@
 
     const define = (obj, key, value) => Object.defineProperty(obj, key, { value, writable: true, enumerable: true, configurable: true });
 
-    const evaluate = (expression, data, thisArg, el, name, site = null) => {
+    const evaluate = (expression, data, thisArg, el, name, bound = false) => {
         try {
-            return new Function("__nagi", "__data", `with(__nagi) with(__data) {return (${expression}\n)}`).call(thisArg, layerOf(data, el, site), data);
+            return new Function("__nagi", "__data", `with(__nagi) with(__data) {return (${expression}\n)}`).call(thisArg, layerOf(data, el, bound && name), data);
         } catch (err) {
             console.error("[Nagi] failed to evaluate:", expression, "\n", err, "in", el ?? "the page", ...(name ? [name] : []));
             return failed;
@@ -148,7 +148,7 @@
             get: (_, name) => {
                 if (name === "$el") return el;
                 if (!helpers || !helperNames.has(name)) return undefined;
-                if (!Object.hasOwn(helpers, name)) return data[name];
+                if (!site || !Object.hasOwn(helpers, name)) return data[name];
                 return (made[name] ||= (...args) => within({ ...current, el, site, gen }, () => helpers[name](...args)));
             },
         });
@@ -708,7 +708,7 @@
         attrs.forEach(({ name, value }) => {
             const key = name.match(/^n-let-(.+)$/)?.[1];
             if (!key || reserved(key, dataEl)) return;
-            const result = value.trim() ? runWithEl(dataEl, () => evaluate(value, proxyData, proxyData, dataEl, name, name)) : undefined;
+            const result = value.trim() ? runWithEl(dataEl, () => evaluate(value, proxyData, proxyData, dataEl, name)) : undefined;
             if (result === failed) return;
             try {
                 if (!(key in base) || !Reflect.set(proxyData, key, result)) giveName(dataEl, key, result);
@@ -984,7 +984,7 @@
 
             const proxyData = getClosestProxy(bindEl);
             const made = entries.flatMap((entry) => {
-                const fn = evaluate(entry.source, proxyData, proxyData, bindEl, entry.name, entry.name);
+                const fn = evaluate(entry.source, proxyData, proxyData, bindEl, entry.name, true);
                 return fn === failed ? [] : [{ ...entry, fn }];
             });
 
