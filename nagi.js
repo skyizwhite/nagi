@@ -780,7 +780,6 @@
             return void console.error("[Nagi] another field of the scope has this name:", name, inputEl);
         if (!group) {
             if (hasName(rawData, name)) return void console.error("[Nagi] this field's name is already a name of the scope:", name, inputEl);
-            define(rawData, name, undefined);
             owned.set(name, (group = { members: new Set() }));
         }
         Object.assign(group, { type, form, listed });
@@ -816,10 +815,7 @@
             group.members.delete(inputEl);
             formFields.delete(field);
         });
-        return () => {
-            setVal();
-            if (fresh && read() === undefined) announceName(scopeEl, name);
-        };
+        return () => (fresh ? giveName(scopeEl, name, read()) : setVal());
     };
 
     const propOf = (obj, name) => {
