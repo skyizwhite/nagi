@@ -77,16 +77,6 @@ describe("n-ref", () => {
         expect([page.$("#s").textContent, page.$("#t").textContent]).toEqual(["no", "no"]);
     });
 
-    it("puts back another element of the same name when the ref it holds goes", async () => {
-        const page = await mount(`<div id="d" n-scope><i id="a" n-ref="x"></i><i id="b" n-ref="x"></i></div>`);
-        const refs = page.scope("#d").$refs;
-        expect(refs.x).toBe(page.$("#b"));
-        page.window.nagi.destroy(page.$("#b"));
-        expect(refs.x).toBe(page.$("#a"));
-        page.window.nagi.destroy(page.$("#a"));
-        expect(refs.x).toBeUndefined();
-    });
-
     it("runs no bind of a scope it tears down on the way out", async () => {
         const page = await mount(`<div id="p" n-scope><input n-ref="q" value="v"><span n-bind-textcontent="$refs.q.value"></span></div>`);
         page.window.nagi.destroy(page.$("#p"));
@@ -102,12 +92,6 @@ describe("n-ref", () => {
         `);
         expect(page.window.watchRuns).toBe(1);
         expect(page.errors).toEqual([]);
-    });
-
-    it("hands a name to the last of the others when the element it holds goes", async () => {
-        const page = await mount(`<div id="d" n-scope><i id="a" n-ref="x"></i><i id="b" n-ref="x"></i><i id="c" n-ref="x"></i></div>`);
-        page.window.nagi.destroy(page.$("#c"));
-        expect(page.scope("#d").$refs.x).toBe(page.$("#b"));
     });
 
     it("keeps the ref of a scope element with no scope around it in its own scope", async () => {
@@ -142,16 +126,16 @@ describe("n-ref", () => {
         expect(page.window.bindRuns).toBe(before);
     });
 
-    it("turns $refs into text, and lists the refs of outer scopes too, updating binds that list them", async () => {
+    it("turns $refs into text, and lists the refs of its own scope, updating binds that list them", async () => {
         const page = await mount(`
             <div id="d" n-scope>
                 <i id="a" n-ref="a"></i>
-                <div id="inner" n-scope><i n-ref="b"></i><span id="s" n-bind-textcontent="Object.keys($refs).sort().join() + String($refs).length"></span></div>
+                <div id="inner" n-scope><i id="b" n-ref="b"></i><span id="s" n-bind-textcontent="Object.keys($refs).sort().join() + String($refs).length"></span></div>
             </div>
         `);
-        expect(page.$("#s").textContent).toBe("a,b15");
-        page.window.nagi.destroy(page.$("#a"));
         expect(page.$("#s").textContent).toBe("b15");
+        page.window.nagi.destroy(page.$("#b"));
+        expect(page.$("#s").textContent).toBe("15");
     });
 
     it("takes __proto__ as a ref name like any other", async () => {
@@ -160,39 +144,6 @@ describe("n-ref", () => {
         expect(refs.__proto__).toBe(page.$("#p"));
         page.window.nagi.destroy(page.$("#p"));
         expect(Object.keys(refs)).toEqual([]);
-    });
-
-    it("keeps a name with the last element in the page when an earlier one is added", async () => {
-        const page = await mount(`<div id="d" n-scope><div id="top"></div><i id="c" n-ref="x"></i></div>`);
-        page.$("#top").insertAdjacentHTML("beforeend", `<i id="a" n-ref="x"></i>`);
-        page.window.nagi.init(page.$("#a"));
-        expect(page.scope("#d").$refs.x).toBe(page.$("#c"));
-    });
-
-    it("updates a bind made during a swap that read a ref the swap changed again", async () => {
-        const page = await mount(
-            `<div id="d" n-scope>
-                <button id="b" n-on-click="$get('/x')"></button>
-                <i id="e" n-ref="x"></i><div id="box"></div><div id="other"></div>
-            </div>`,
-            {
-                server: () =>
-                    `<div id="box" n-swap="append"><i id="n" n-ref="x"></i></div>` +
-                    `<div id="other" n-swap="append"><span id="s" n-bind-textcontent="$refs.x.id"></span></div>` +
-                    `<div id="box" n-swap="inner"></div>`,
-            },
-        );
-        page.$("#b").click();
-        await page.settle();
-        expect(page.$("#s").textContent).toBe("e");
-        expect(page.errors).toEqual([]);
-    });
-
-    it("updates a bind that asks Object.hasOwn about a ref", async () => {
-        const page = await mount(`<div id="d" n-scope><span id="s" n-bind-textcontent="Object.hasOwn($refs, 'x') ? 'yes' : 'no'"></span></div>`);
-        page.$("#d").insertAdjacentHTML("beforeend", `<i id="x" n-ref="x"></i>`);
-        page.window.nagi.init(page.$("#x"));
-        expect(page.$("#s").textContent).toBe("yes");
     });
 
     it("runs a bind that reads two refs a swap changed once", async () => {

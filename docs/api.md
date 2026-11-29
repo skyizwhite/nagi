@@ -146,7 +146,7 @@ Puts the element in its scope's `$refs` under the given name.
 - Outside any scope (on an element with no `n-scope` and none around it), Nagi logs an error and ignores it.
 - Inner scopes find the refs of outer scopes too, the nearer scope first.
 - An element with `n-scope` goes into the `$refs` of the scope around it, or into its own when no scope is around it.
-- Bindings that read `$refs` update as refs come and go. When elements share a name, the last one in the page wins, and the next to last takes its place when it goes.
+- Bindings that read `$refs` update as refs come and go. Give each element of a scope its own name: when elements share one, the one set up last holds it, and the name is gone when that element goes.
 
 ### `n-form`
 
