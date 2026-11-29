@@ -508,7 +508,6 @@
     };
 
     const drop = (el) => {
-        droppedNow?.push(el);
         [el, ...el.querySelectorAll("*")].forEach((node) => node.nagiBound && !node.nagiInitDue && dispatch(node, "destroy", { bubbles: false }));
         [el, ...el.querySelectorAll("*")].forEach((node) => {
             (node.nagiProxy ?? ownScopes.get(node))?._nagiStop();
@@ -805,10 +804,8 @@
             return;
         }
 
-        const gen = dataEl.nagiGen;
         const outer = closestScope(dataEl.parentElement)?.nagiProxy;
         const base = baseOf(dataEl, outer);
-        if (dataEl.nagiGen !== gen || dataEl.nagiProxy) return;
         if (base === failed) {
             dataEl.nagiBroken = true;
             return;
@@ -821,9 +818,9 @@
 
         attrs.forEach(({ name, value }) => {
             const key = name.match(/^n-let-(.+)$/)?.[1];
-            if (!key || dataEl.nagiGen !== gen || reserved(key, dataEl)) return;
+            if (!key || reserved(key, dataEl)) return;
             const result = value.trim() ? runWithEl(dataEl, () => evaluate(value, proxyData, proxyData, dataEl, undefined, name)) : undefined;
-            if (result === failed || dataEl.nagiGen !== gen) return;
+            if (result === failed) return;
             try {
                 if (!(key in rawData) || !Reflect.set(proxyData, key, result)) giveName(dataEl, key, result);
             } catch (err) {
@@ -1086,67 +1083,33 @@
 
     const init = (baseEl) => initRoots([baseEl]);
 
-    const initDepth = new Map();
+    const initRoots = (roots) => runWithEl(null, () => holdInits(() => setUp(roots)));
 
-    const initRoots = (roots) => {
-        roots = roots.filter((root) => (initDepth.get(root) ?? 0) < 10 || void console.error("[Nagi] stopped setting up an element its own set-up keeps setting up again:", root));
-        if (!roots.length) return;
-        roots.forEach((root) => initDepth.set(root, (initDepth.get(root) ?? 0) + 1));
-        try {
-            return runWithEl(null, () => holdInits(() => setUp(roots)));
-        } finally {
-            roots.forEach((root) => (initDepth.get(root) > 1 ? initDepth.set(root, initDepth.get(root) - 1) : initDepth.delete(root)));
-        }
-    };
-
-    let droppedNow = null;
-
-    const makeScopes = (baseEl, dropped) => {
-        const walker = document.createTreeWalker(baseEl, NodeFilter.SHOW_ELEMENT, {
-            acceptNode: (node) =>
-                node.nagiBroken || node.parentElement?.nagiBroken || node.hasAttribute("n-ignore") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
-        });
-        const seen = new Set();
-        const isDropped = (node) => dropped.some((el) => el.contains(node));
-        let dataEl = leftAlone(baseEl) || isDropped(baseEl) ? null : baseEl;
-        while (dataEl) {
-            const parent = dataEl.parentElement;
-            const before = dataEl.previousElementSibling;
-            seen.add(dataEl);
-            dataEl.nagiGone = false;
-            makeScope(dataEl);
-            const moved = dataEl.parentElement !== parent || dataEl.previousElementSibling !== before;
-            walker.currentNode = dataEl !== baseEl && (moved || !baseEl.contains(dataEl)) ? baseEl : dataEl;
-            do dataEl = walker.nextNode();
-            while (dataEl && (seen.has(dataEl) || isDropped(dataEl)));
-        }
+    const makeScopes = (dataEl) => {
+        if (dataEl.nagiBroken || dataEl.hasAttribute("n-ignore")) return;
+        dataEl.nagiGone = false;
+        makeScope(dataEl);
+        if (dataEl.nagiBroken) return;
+        for (const child of [...dataEl.children]) if (child.parentElement === dataEl) makeScopes(child);
     };
 
     const setUp = (roots) => {
-        const outerDrops = droppedNow;
-        const dropped = (droppedNow = []);
-        try {
-            roots.forEach((root) => makeScopes(root, dropped));
-        } finally {
-            droppedNow = outerDrops;
-            outerDrops?.push(...dropped);
-        }
+        roots.forEach((root) => leftAlone(root) || makeScopes(root));
         const each = (selector) => roots.flatMap((root) => queryAttr(root, selector));
 
         each("[n-ref]").forEach((el) => {
-            if (el.nagiGone) return;
             const scopeEl = el.nagiProxy ? (closestScope(el.parentElement) ?? el) : closestScope(el);
             if (!scopeEl) return console.error("[Nagi] n-ref needs a scope:", el);
             el.nagiRefScope = scopeEl;
             scopeEl.nagiRaw.$refs[el.getAttribute("n-ref")] = el;
         });
 
-        each("[n-form]").forEach((form) => form.nagiGone || closestScope(form) || console.error("[Nagi] n-form needs a scope:", form));
+        each("[n-form]").forEach((form) => closestScope(form) || console.error("[Nagi] n-form needs a scope:", form));
 
         const starts = [];
         each("[name]").filter(isField).forEach((inputEl) => {
             const scopeEl = formScope(inputEl);
-            if (inputEl.nagiField || inputEl.nagiGone || !scopeEl || reserved(inputEl.name, inputEl)) return;
+            if (inputEl.nagiField || !scopeEl || reserved(inputEl.name, inputEl)) return;
             const start = fieldOf(inputEl, scopeEl);
             inputEl.nagiField = !!start;
             if (start) starts.push(start);
@@ -1154,7 +1117,6 @@
         starts.forEach((start) => start());
 
         each("*").forEach((bindEl) => {
-            if (bindEl.nagiGone) return;
             if (bindEl.nagiBound) return void (bindEl.nagiInitDue && heldInits.push(bindEl));
             const entries = [...bindEl.attributes]
                 .map(({ name, value }) => [name, sourceOf(bindEl, name, value)])
@@ -1168,16 +1130,11 @@
                 return made === failed ? [] : Object.entries(made).map(([key, val]) => [key, val, name]);
             });
 
-            const gen = bindEl.nagiGen;
-            const gone = () => bindEl.nagiGone || bindEl.nagiGen !== gen;
             bindEl.nagiInitDue = true;
             for (const [key, val, name] of props) {
-                if (gone()) return;
                 if (key.startsWith("@")) listen(bindEl, key.slice(1), val, proxyData, name);
                 else bindProp(bindEl, key, val, name);
             }
-            if (gone()) return;
-
             heldInits.push(bindEl);
         });
     };

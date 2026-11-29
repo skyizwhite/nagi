@@ -342,6 +342,4 @@ row.remove();
 ```
 
 - An element whose `n-*` attributes change needs `nagi.destroy` and then `nagi.init`.
-- When an `n-scope`, `n-let-*` or binding expression tears down an element while it is being set up, nothing inside that element is set up afterwards.
-- An element may set itself up again from its own set-up (for example a binding that calls `nagi.destroy($el)` and `nagi.init($el)` once), up to 10 levels deep. Past that, Nagi stops and logs an error.
 - Both log an error when given something that is not an element.
