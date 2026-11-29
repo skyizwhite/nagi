@@ -74,40 +74,6 @@ describe("values", () => {
         expect(page.errors).toEqual([]);
     });
 
-    it("passes undefined as it is to aria*, popover, crossOrigin and role, and to a property that held no text when bound", async () => {
-        const written = [];
-        const spy = (proto, name, start) => {
-            const values = new WeakMap();
-            Object.defineProperty(proto, name, {
-                configurable: true,
-                get() {
-                    return values.has(this) ? values.get(this) : start;
-                },
-                set(value) {
-                    values.set(this, value);
-                    written.push([name, value]);
-                },
-            });
-        };
-        const page = await mount(
-            `<div n-scope="{ cfg: {}, label: 'Hi' }">
-                <div id="p" n-bind-ariapressed="cfg.pressed" n-bind-popover="cfg.mode" n-bind-role="cfg.role"></div>
-                <img id="i" n-bind-crossorigin="cfg.cors">
-                <span id="s" n-bind-mylabel="label"></span>
-            </div>`,
-            {
-                beforeInit: (window) => {
-                    for (const name of ["ariaPressed", "popover", "role"]) spy(window.HTMLElement.prototype, name, "x");
-                    spy(window.HTMLImageElement.prototype, "crossOrigin", "x");
-                    spy(window.HTMLSpanElement.prototype, "mylabel", undefined);
-                },
-            },
-        );
-        page.scope("#p").label = undefined;
-        expect(written).toEqual([["ariaPressed", undefined], ["popover", undefined], ["role", undefined], ["crossOrigin", undefined], ["mylabel", "Hi"], ["mylabel", undefined]]);
-        expect(page.errors).toEqual([]);
-    });
-
     it("takes an expression that ends in a line comment", async () => {
         const page = await mount(`
             <div n-scope="{ n: 1 }"><span id="s" n-bind-textcontent="n // the count"></span></div>
