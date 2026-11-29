@@ -29,8 +29,8 @@ Rules that apply to all of them:
 - HTML lowercases attribute names, so `n-let-isOpen` defines `isopen`.
 - Declare the names you assign, in `n-scope` or `n-let-*`. Assigning an undeclared name makes a global variable.
 - Changes are tracked when a name is assigned: write `items = [...items, x]`, not `items.push(x)`, and `user = { ...user, name }`, not `user.name = name`.
-- An assignment takes effect at once: every binding that reads the name runs again before the next statement. Code right after it sees the page updated, so `open = true; $refs.input.focus()` works. It also means that after `first = 'Grace'; last = 'Hopper'`, a binding that reads both runs twice, the first time with the new first name and the old last name. The page is not drawn until the handler returns or reaches an `await`, so the in-between state is not seen, but an expression that needs the two to agree, such as `items[index].name` after `items = newItems; index = 0`, can throw, and a `$watch` that sends a request sends one more. Assign related values as one object (`filter = { page: 1, q }`) or in an order where each step is consistent, and start requests from the handler after the assignments rather than from a `$watch`.
-- Bindings and `$watch`es that assign names the others read can keep setting each other off, as `n-bind-title="a = b + 1"` next to `n-bind-title="b = a + 1"` would. When one runs 100 times in a row this way, Nagi stops it and logs an error that names it and the name that kept changing. Assign in a handler instead.
+- An assignment takes effect at once: every binding that reads the name runs again before the next statement, so `open = true; $refs.input.focus()` works. A binding that reads two names runs after each of their assignments, so assign values that must agree as one object (`filter = { page: 1, q }`).
+- A binding or `$watch` that keeps setting itself off is stopped after 100 runs in a row, with an error. Assign in a handler instead.
 
 **Security.** Nagi runs the values as code with `new Function`:
 
@@ -50,9 +50,9 @@ Makes a reactive scope from an object. Elements inside it can read and write its
 ```
 
 - The value can be any expression that gives an object, such as `n-scope="makeCart($el)"`. Write methods with method syntax (`inc() { this.n++ }`), not arrow functions, and reach the scope through `this`.
-- The scope is a copy of the object: its own properties, getters and setters included, on the same prototype. Code that keeps a reference to the original object changes the original, not the scope, so a method written as `inc() { state.n++ }` updates nothing; write `this.n++`. Objects that use `#private` fields do not work, since the copy has none.
-- The value can read the names of outer scopes, once when the scope is made, but not Nagi's `$` names other than `$el`. In it, `this` is not the scope, and it cannot assign the names of outer scopes.
-- `n-scope` with no value makes an empty scope. If the value throws, or gives a promise or no object at all, Nagi logs an error and leaves the element and what is inside it alone.
+- The scope is a copy of the object, getters and setters included. A method that changes the original object, as `inc() { state.n++ }` does, updates nothing; write `this.n++`.
+- The value can read the names of outer scopes and `$el`, but not the other helpers.
+- `n-scope` with no value makes an empty scope. If the value throws or gives no object, Nagi logs an error and leaves the element and what is inside it alone.
 - Scopes nest. Inner elements can use the names of outer scopes too, and assigning such a name changes it in the scope that has it.
 
 ### `n-let-<name>`
@@ -67,8 +67,7 @@ Adds one name to the scope from an expression, which can use the names of outer 
 ```
 
 - Write it on the element of `n-scope`; elsewhere Nagi logs an error and ignores it.
-- It adds the name to the scope (the copy of the `n-scope` object), or sets it there if the object has it; the object itself is not changed.
-- Names starting with `$` are Nagi's, and so is `__proto__`, here, as keys of the `n-scope` object and as names of `n-form` fields. Nagi logs an error and leaves such a name out.
+- A name the `n-scope` object has too takes the value of `n-let-*`.
 
 ### `n-bind-<property>`
 
@@ -80,11 +79,10 @@ Sets a property of the element to an expression, and keeps it up to date.
 
 - The name is the DOM property, all lowercase: `n-bind-textcontent` sets `textContent`, `n-bind-htmlfor` sets `htmlFor` (the `for` attribute), and `n-bind-arialabel` sets `ariaLabel` (`aria-label`). Nagi logs an error for a property the element does not have, or cannot write.
 - `undefined` writes an empty text to a property that holds text, such as `value`, `title` or `href`, so a value not there yet is not shown as the word "undefined". Other values are written as they are.
-- `outerHTML` and `outerText` cannot be bound, since writing them takes the element away; Nagi logs an error.
 - A promise sets the property when it resolves. When the binding runs again before it resolves, the older result is dropped.
 - HTML put in with `n-bind-innerhtml` is not set up: its `n-*` attributes do nothing. Bring HTML from the server in with a [response](#responses) instead.
 
-An async binding (one that gives a promise, such as `load(id)` with an async `load`) follows only the names it reads before its first `await`. In the async function it calls, read the names first, as in `const { id, lang } = this; const data = await load(id)`. An async binding that, after an `await`, writes a name it read before the `await` runs again each time the value written differs, which for fetched data is every time; do that write in the `n-on-*` handler of the event that changes what it depends on.
+An async binding (one that gives a promise, such as `load(id)` with an async `load`) follows only the names it reads before its first `await`. In the async function it calls, read the names first, as in `const { id, lang } = this; const data = await load(id)`.
 
 Attributes with no writable property, such as most SVG attributes (`d`, `viewBox`, `href` of `<use>`), cannot be bound. Set them from a `$watch` made in `n-on-init`, which stops when the element is torn down:
 
@@ -129,7 +127,6 @@ Runs statements when the event fires. The event is `e`, and the handler can `awa
 
 - The value is statements, not a function: `n-on-click="() => save()"` only makes a function, and Nagi warns about it. Write `n-on-click="save()"`.
 - After `.debounce<ms>` waits, or after an `await`, the event has already been delivered: `e.preventDefault()` and `e.stopPropagation()` have no effect, and `e.currentTarget` is `null`. Use `.prevent` and `.stop`, which act before the wait, and `$el` for the element.
-- Nagi warns about modifiers it does not know.
 
 ### `n-ref`
 
@@ -145,7 +142,7 @@ Puts the element in its scope's `$refs` under the given name.
 - Outside any scope (on an element with no `n-scope` and none around it), Nagi logs an error and ignores it.
 - Inner scopes find the refs of outer scopes too, the nearer scope first.
 - An element with `n-scope` goes into the `$refs` of the scope around it, or into its own when no scope is around it.
-- Bindings that read `$refs` update as refs come and go. Give each element of a scope its own name: when elements share one, the one set up last holds it, and the name is gone when that element goes.
+- Bindings that read `$refs` update as refs come and go. Give each element its own name.
 
 ### `n-form`
 
@@ -172,13 +169,12 @@ What each field gives:
 | Multiple select | A list |
 | Other `input`, `select` and `textarea` | A string |
 
-- Give each checkbox of a group its own `value`. Disabled boxes count, though a form does not send them.
+- Give each checkbox of a group its own `value`.
 - Values flow from the fields to the scope. Write the first value in the field's HTML. Assigning the name does not change the field.
-- A field whose value a binding sets, such as with `n-bind-value`, `n-bind-checked` or `n-bind-selected` on an option, is read again after each write, so its name follows, as in `<input name="slug" n-bind-value="slugify(title)">`. A binding of a field's `value` writes nothing while the field already reads as the value, so `<input type="number" name="qty" n-bind-value="qty">` keeps what is typed and changes when code changes `qty`. Bindings write even to the field being typed in, so a binding that changes a field's own value as it is typed, such as one that upper-cases it, moves the cursor to the end. Change such a value from `n-on-change` instead, and write two fields that compute each other, such as a unit converter, with `n-on-input`.
-- With no `n-scope` on the element or around it, Nagi logs an error and ignores `n-form`.
-- The form owns the names of its fields. Don't also define them in `n-scope` or `n-let-*`, and give each field a name of its own within the scope, even across two forms in it; only radios of one group, or checkboxes with a `value`, in one form share a name. Nagi logs an error otherwise.
-- A name keeps its value when its fields leave, by a swap or `nagi.destroy`, until a field of that name is set up or changed. To send only the fields on the page, send the form rather than the scope.
-- Resetting the form sets each name in turn, so a `$watch` that reads several of them runs once for each.
+- A field whose value a binding sets, such as with `n-bind-value`, `n-bind-checked` or `n-bind-selected` on an option, is read again after each write, so its name follows, as in `<input name="slug" n-bind-value="slugify(title)">`. A binding that changes a field's own value as it is typed, such as one that upper-cases it, moves the cursor to the end; change such a value from `n-on-change`.
+- `n-form` needs a scope, on its element or around it.
+- The form owns the names of its fields: don't also define them in `n-scope` or `n-let-*`. Give each field of a scope its own name; only radios of one group, and checkboxes with a `value`, share one.
+- A name keeps its value when its fields are swapped out. To send only the fields on the page, send the form rather than the scope.
 - A name like `first-name` is not a valid variable name; read it as `this['first-name']`, or use names like `firstName`.
 - For custom elements, use `n-on-*`, as in `n-on-input="this.date = $el.value"`.
 
@@ -207,7 +203,7 @@ Pick the values a request needs from `$dataset()` rather than sending all of it.
 
 ## Helpers
 
-Every scope has these names. They are not sent with the scope. Defining these names, or any name that starts with `$`, in `n-scope` or `n-let-*` logs an error and leaves it out. Don't assign them.
+Every scope has these names. They are not sent with the scope. Names that start with `$` are Nagi's: defining one in `n-scope`, `n-let-*` or as a field name logs an error and leaves it out. Don't assign them.
 
 | Helper | Description |
 |---|---|
@@ -222,24 +218,20 @@ Every scope has these names. They are not sent with the scope. Defining these na
 | `$debounce(fn, ms, options)` | Runs `fn` once calls have stopped for `ms` |
 | `$persist(name, key)` | Keeps a name of the scope in `localStorage` |
 
-**`$watch(fn)`.** The watch belongs to the element it is made from and stops when that element is torn down. An async `fn` follows only the names it reads before its first `await`, as an async binding does, and, like one, runs again each time it writes, after an `await`, a different value to a name it read before it. Make no `$watch` or `$persist` after an `await` in a binding or `$watch`, since each run would add another. Only the value a binding returns is dropped when a newer run has overtaken it, so return results that arrive late from an `n-bind-*` rather than assigning them from an async `$watch`. A rejected `fn` is logged.
+**`$watch(fn)`.** The watch belongs to the element it is made from and stops when that element is torn down. An async `fn` follows only the names it reads before its first `await`, as an async binding does.
 
-**`$debounce(fn, ms, { key, abortable })`.** Calls from the same place count as one, so only the last runs:
+**`$debounce(fn, ms, { key, abortable })`.** Calls from the same attribute or `$watch` count as one, so only the last runs. To choose which calls count as one, pass a `key`: calls from the same element with the same key count as one. `abortable: true` drops a run still waiting when the scope starts a request.
 
-- The same place is the same attribute or `$watch`, including the `this.$debounce` of a method it calls before its first `await`.
-- To choose which calls count as one, pass a `key`; calls from the same element with the same key count as one. Pass one to each `$debounce` when one place has several, for `this.$debounce` after an `await`, and in the `$watch`es that a `$watch` or `n-bind-*` makes when any of those watches is made only under some condition.
-- `abortable: true` drops a run still waiting when the scope starts a request.
+**`$persist(name, key)`.** Call it from `n-on-init`. It sets the name to the stored value, if there is one, and from then on saves the name as JSON whenever it changes. The key is `_nagiProp-<name>` unless given, the same on every page of the origin.
 
-**`$persist(name, key)`.** When called, it sets the name to the stored value, if there is one, and from then on saves the name as JSON whenever it changes. Call it from `n-on-init`. When the value gives no JSON, as `undefined` and functions do, or cannot be saved, the stored value is removed and the next page starts from the scope's own value. The key is `_nagiProp-<name>` unless given, the same on every page of the origin.
-
-**Where helpers act from.** Helpers named bare in `n-on-*` and `n-bind-*` (`$dispatch`, not `this.$dispatch`) act from their element, even after an `await`. Called through `this`, as in a method of the scope, they act from that element until the first `await`, and from the scope's element after it. Once the element has been torn down by a swap or `nagi.destroy`, the `$watch`, `$persist` and `$debounce` its handlers call bare, or through `this` before the first `await`, start nothing.
+**Where helpers act from.** Helpers named bare in `n-on-*` and `n-bind-*` (`$dispatch`, not `this.$dispatch`) act from their element, even after an `await`. Called through `this`, as in a method of the scope, they act from that element until the first `await`, and from the scope's element after it.
 
 ## Requests
 
 A request sends only the data you pass:
 
-- **An object.** Its own enumerable names are sent, so getters on a class's prototype are not. Arrays repeat the key, files are sent as `FormData`, and a `Date` goes as its ISO text. `null`, `undefined` and functions are left out, so an empty number field is not sent. Anything that does not turn into text, such as a nested object, is left out with a warning.
-- **The scope, as `this`.** It is sent as an object of the names defined on that scope itself: its own enumerable names, not those of outer scopes or prototypes, nor Nagi's.
+- **An object.** Arrays repeat the key, and files are sent as `FormData`. `null` and `undefined` are left out, so an empty number field is not sent.
+- **The scope, as `this`.** Its own names are sent, not those of outer scopes, nor Nagi's.
 - **A form, an element inside one, or a submit event**, to send the form's fields.
 - **`FormData`, `URLSearchParams` or a query string.**
 
@@ -249,7 +241,7 @@ A request sends only the data you pass:
 ```
 
 - GET, HEAD and DELETE put the data in the query string, without files (Nagi warns); other methods send it as the body.
-- Every request has an `n-request: true` header. Nagi sends no other header and no JSON body: it is made for a server of your own that answers with HTML. Send a CSRF token as data, as with `$dataset()` above. GET, HEAD and DELETE put it in the query string, so it shows in the URL; for a write that must keep it out of URLs, use `$post` or `$fetch(url, 'POST', …)` and let the server read the intended action from the data or the URL.
+- Every request has an `n-request: true` header. Nagi sends no other header and no JSON body: it is made for a server of your own that answers with HTML. Send a CSRF token as data, as with `$dataset()` above. GET, HEAD and DELETE put it in the query string, so it shows in the URL.
 - The helpers return nothing: the response updates the page, and [events](#events) tell how it went.
 
 `options` can hold:
@@ -294,10 +286,10 @@ For example, the server responds with:
 
 | Response header | Effect |
 |---|---|
-| `n-redirect: <url>` | Goes to the URL instead, at any status but a redirect (see below), after a cancelable `fetchredirect`. Nothing is swapped, and no `fetcherr` or `fetchdone` is sent |
-| `n-replace-url: <url>` | Replaces the URL in the address bar, at any status but a redirect, even when nothing is swapped |
+| `n-redirect: <url>` | Goes to the URL instead, after a cancelable `fetchredirect`. Nothing is swapped, and no `fetcherr` or `fetchdone` is sent |
+| `n-replace-url: <url>` | Replaces the URL in the address bar, even when nothing is swapped |
 
-Requests are sent with `fetch`, which follows HTTP redirects by itself. Nagi sees only the final response and handles it like any other, with that response's own headers. A redirect to another origin usually fails, because the `n-request` header needs CORS there. To leave the page, answer with `n-redirect` rather than a redirect. Any status works, an error status such as 401 included, except a redirect (301, 302, 303, 307 or 308 with a `Location`), which `fetch` follows by itself before Nagi sees the header. The same goes for `n-replace-url`. In particular, answer a Nagi request that needs a login with `n-redirect` or with HTML to swap in, not with a redirect to the login page, whose elements with `id`s on the current page would replace them.
+To leave the page, as when a request needs a login, answer with `n-redirect`, not an HTTP redirect: `fetch` follows a redirect by itself, and Nagi swaps in the page it lands on.
 
 ## Events
 
@@ -312,7 +304,7 @@ Requests are sent with `fetch`, which follows HTTP redirects by itself. Nagi see
 
 - `init` and `destroy` do not bubble.
 - A request aborted before its response arrives sends no `fetcherr` and no `fetchdone`: a read cut off by a newer request of the scope or by the teardown of its element, and any request stopped by `$abort()`. A request that runs out of its `timeout` sends `fetcherr`.
-- Elements an `init` handler adds need `nagi.init`, and elements inside whose `n-*` attributes it changes need `nagi.destroy` and then `nagi.init`.
+- Elements an `init` handler adds need `nagi.init`.
 - The `fetch*` events are sent to the element that made the request, and bubble. Listen with `.window` to catch them all:
 
 ```html
@@ -327,7 +319,7 @@ Nagi sets up the page when it loads, and what responses bring in. When another s
 
 | Function | Description |
 |---|---|
-| `nagi.init(el)` | Sets up `el` and what is inside it that is not set up yet, in the scopes around it. Call it on the outermost element added, once it is in the page; for an element not in the page, it logs an error and does nothing. Calling it again does nothing more |
+| `nagi.init(el)` | Sets up `el` and what is inside it that is not set up yet, in the scopes around it. Call it on the outermost element added, once it is in the page. Calling it again does nothing more |
 | `nagi.destroy(el)` | Tears down `el` and what is inside it as a swap would: sends `destroy` to the elements that got `init`, stops its bindings, listeners, timers and reads, and takes it out of `$refs`. Call it before or after removing `el` |
 | `nagi.scope(el)` | Gives the scope of `el`, the one `this` is in its expressions: that of the nearest element with `n-scope`, `el` included. Assigning its names updates the page as a handler would. `undefined` when there is none |
 
@@ -337,5 +329,3 @@ row.remove();
 ```
 
 - An element whose `n-*` attributes change needs `nagi.destroy` and then `nagi.init`.
-- `nagi.init` called while Nagi sets up the element, as from its own `n-scope`, `n-let-*` or bindings, logs an error and does nothing. Init handlers run after the set-up, so they can call it.
-- They log an error when given something that is not an element.
