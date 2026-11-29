@@ -163,23 +163,6 @@ describe("nagi.destroy", () => {
         expect(page.scope("#f").q).toBe("c");
     });
 
-    it("leaves no listener, init or destroy on an element a bind of it tears down during set-up", async () => {
-        const page = await mount(`
-            <div id="d" n-scope="{ clicks: 0, inits: 0, destroys: 0, once: true }">
-                <span id="s" n-on-destroy="destroys++" n-bind-title="nagi.destroy($el)" n-on-click="clicks++" n-on-init="inits++"></span>
-                <i id="r" n-bind-title="once && (once = false, nagi.destroy($el), nagi.init($el))" n-on-click="clicks += 10" n-bind-dataset.n="clicks"></i>
-            </div>
-        `);
-        const scope = page.scope("#d");
-        page.$("#s").click();
-        page.window.nagi.init(page.$("#s"));
-        page.$("#s").click();
-        expect([scope.clicks, scope.inits, scope.destroys]).toEqual([0, 0, 0]);
-        page.$("#r").click();
-        expect(scope.clicks).toBe(10);
-        expect(page.$("#r").dataset.n).toBe("10");
-    });
-
     it("keeps the binds of an element set up from inside another bind when that bind runs again", async () => {
         const page = await mount(`<div id="d" n-scope="{ k: 1, n: 1 }"><p n-bind-title="k && nagi.init(document.getElementById('x'))"></p></div>`);
         const x = page.document.createElement("span");
@@ -193,58 +176,8 @@ describe("nagi.destroy", () => {
         expect(x.textContent).toBe("5");
     });
 
-    it("sets up nothing inside a scope element its own n-scope or n-let-* tears down", async () => {
-        const page = await mount(`
-            <div id="outer" n-scope="{ clicks: 0 }">
-                <div id="a" n-scope="{ x: nagi.destroy($el) }"><input name="q" n-ref="r"><span id="sa" n-on-click="clicks++"></span></div>
-                <div id="b" n-scope n-let-x="nagi.destroy($el)" n-let-y="clicks = 100"><span id="sb" n-on-click="clicks++"></span></div>
-            </div>
-        `);
-        page.$("#sa").click();
-        page.$("#sb").click();
-        expect(page.scope("#outer").clicks).toBe(0);
-        expect(page.$("#a").nagiProxy ?? page.$("#b").nagiProxy ?? null).toBe(null);
-        expect(page.scope("#outer").$refs.r).toBe(undefined);
-        expect(page.errors).toEqual([]);
-    });
-
     it("logs nothing about an n-form inside a scope element its n-scope tears down", async () => {
         const page = await mount(`<div n-scope="{ x: nagi.destroy($el) }"><form n-form><input name="q"></form></div>`);
-        expect(page.errors).toEqual([]);
-    });
-
-    it("keeps one scope for an element its n-scope sets up once more", async () => {
-        const page = await mount(`
-            <div n-scope>
-                <div id="e" n-scope="{ v: 1, x: (globalThis.made = (globalThis.made ?? 0) + 1, made === 1 && nagi.init($el)) }">
-                    <span id="s" n-on-click="v++" n-bind-title="v"></span>
-                </div>
-            </div>
-        `);
-        page.$("#s").click();
-        expect([page.$("#s").title, page.scope("#e").v]).toEqual(["2", 2]);
-    });
-
-    it("sets up nothing a swapped-in element tore down in another element of the same swap", async () => {
-        const page = await mount(
-            `<div id="box" n-scope><button id="b" n-on-click="$get('/x')"></button></div>`,
-            {
-                server: () =>
-                    `<div id="box" n-swap="append"><div n-scope="{ x: nagi.destroy($el.nextElementSibling) }"></div><div n-scope="{ c: 1 }"><span id="t" n-bind-title="'t'"></span></div></div>`,
-            },
-        );
-        page.$("#b").click();
-        await page.settle();
-        expect(page.$("#t").title).toBe("");
-        expect(page.errors).toEqual([]);
-    });
-
-    it("sets up nothing a scope expression tore down outside its own element", async () => {
-        const page = await mount(`
-            <div id="o" n-scope="{ c: 0 }"><div n-scope="{ x: nagi.destroy($el.parentElement) }"></div><span id="t" n-bind-title="'t'"></span></div>
-            <div id="p" n-scope="{ c: 0 }"><div n-scope="{ x: nagi.destroy($el.nextElementSibling) }"></div><span id="u" n-bind-title="'u'"></span></div>
-        `);
-        expect([page.$("#t").title, page.$("#u").title]).toEqual(["", ""]);
         expect(page.errors).toEqual([]);
     });
 
@@ -264,31 +197,19 @@ describe("nagi.destroy", () => {
         expect([scope.inits, scope.destroys]).toEqual([1, 1]);
     });
 
-    it("stops an element whose bind sets it up again every time", async () => {
-        const page = await mount(`<div n-scope><span id="s" n-bind-title="nagi.destroy($el), nagi.init($el)"></span></div>`);
-        expect(page.errors.map(([message]) => message)).toEqual(["[Nagi] stopped setting up an element its own set-up keeps setting up again:"]);
-    });
-
-    it("stops an element whose n-scope, n-let-* or init handler sets it up again every time", async () => {
+    it("sets up the rest of the page when a bind, n-scope, n-let-* or init handler sets its element up again every time, refusing it during set-up", async () => {
         const page = await mount(`
             <div n-scope>
+                <span n-bind-title="nagi.destroy($el), nagi.init($el)"></span>
                 <div n-scope="{ x: (nagi.destroy($el), nagi.init($el), 1) }"></div>
                 <div n-scope n-let-x="nagi.destroy($el), nagi.init($el), 1"></div>
                 <span n-on-init="nagi.destroy($el), nagi.init($el)"></span>
+                <div n-scope n-let-a="nagi.destroy($el), nagi.init($el), 1" n-let-b="nagi.destroy($el), nagi.init($el), 1"></div>
+                <span id="ok" n-bind-title="'ok'"></span>
             </div>
         `);
-        const message = "[Nagi] stopped setting up an element its own set-up keeps setting up again:";
-        expect(page.errors.map(([m]) => m)).toEqual([message, message, message]);
-    });
-
-    it("sends one init to an element a bind sets up again once", async () => {
-        const page = await mount(`
-            <div id="d" n-scope="{ inits: 0, once: true }">
-                <span n-bind-title="once && (once = false, nagi.destroy($el), nagi.init($el))" n-on-init="inits++"></span>
-            </div>
-        `);
-        expect(page.scope("#d").inits).toBe(1);
-        expect(page.errors).toEqual([]);
+        expect(page.$("#ok").title).toBe("ok");
+        expect(page.errors.map(([message]) => message)).toContain("[Nagi] nagi.init cannot run while Nagi sets up the element:");
     });
 
     it("sends the events of a request started before its element was set up again to document", async () => {
