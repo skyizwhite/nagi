@@ -520,7 +520,7 @@
             node.nagiBound = node.nagiField = node.nagiInitDue = false;
             node.nagiGone = true;
             node.nagiGen = (node.nagiGen ?? 0) + 1;
-            node.nagiProxy = node.nagiRaw = node.nagiFields = node.nagiOwnClasses = null;
+            node.nagiProxy = node.nagiRaw = node.nagiFields = node.nagiClasses = null;
             node.nagiBroken = false;
             ownScopes.delete(node);
         });
@@ -597,26 +597,17 @@
     };
 
     const attributesToSettle = ["style", "class", "height", "width"];
-    const rerunAtSettle = ["style", "classname", "height", "width"];
+    const rerunAtSettle = ["style", "class", "classname", "height", "width"];
 
-    const heldClasses = (el) => new Set([...(el.nagiOwnClasses?.values() ?? [])].flatMap((names) => [...names]));
-
-    const hasOwnLook = (el, name) => (el.nagiLook ? el.nagiLook.has(name) : el.classList.contains(name));
-
-    const touchClass = (el, name) => el.nagiLook && (el.nagiTouched ??= new Set()).add(name);
-
-    const settleClass = (el, from, markup) => {
-        const old = new Set(classesOf(from ?? "").filter(Boolean));
-        const now = new Set(el.classList);
-        const touched = el.nagiTouched ?? new Set();
-        const names = new Set([...el.nagiLook, ...heldClasses(el)]);
-        now.forEach((name) => old.has(name) || touched.has(name) || names.add(name));
-        old.forEach((name) => now.has(name) || touched.has(name) || names.delete(name));
-        if (names.size) el.setAttribute("class", [...names].join(" "));
-        else if (markup == null) el.removeAttribute("class");
-        else el.setAttribute("class", "");
-    };
     const readSettled = (el) => attributesToSettle.map((attr) => [attr, el.getAttribute(attr)]);
+
+    const unbound = (el, value) => {
+        const bound = new Set([...(el.nagiClasses?.values() ?? [])].flatMap((names) => [...names]));
+        return value && (classesOf(value).filter((name) => name && !bound.has(name)).join(" ") || null);
+    };
+
+    const putSettled = (el, values) =>
+        values.forEach(([attr, value]) => (value != null ? el.setAttribute(attr, value) : el.removeAttribute(attr)));
 
     const cssMorph = (roots, removed) => {
         const byId = new Map();
@@ -624,70 +615,27 @@
         return roots.flatMap((root) =>
             queryAttr(root, "[id]").flatMap((newEl) => {
                 const oldEl = byId.get(newEl.id);
-                if (!oldEl || oldEl.tagName !== newEl.tagName) return [];
-                newEl.nagiMarkup = newEl.getAttribute("class");
-                return [[newEl, readSettled(oldEl)]];
+                return oldEl && oldEl.tagName === newEl.tagName ? [[newEl, readSettled(oldEl)]] : [];
             }),
         );
     };
 
-    const putSettled = (el, values) =>
-        values.forEach(([attr, value]) => (value != null ? el.setAttribute(attr, value) : el.removeAttribute(attr)));
-
     const putOld = (morphs) =>
         morphs.flatMap(([newEl, oldValues]) => {
             const settled = readSettled(newEl);
-            if (settled.every(([, value], i) => value === oldValues[i][1])) {
-                newEl.nagiMarkup = null;
-                return [];
-            }
+            if (settled.every(([, value], i) => value === oldValues[i][1])) return [];
             putSettled(newEl, oldValues);
-            const bound = heldClasses(newEl);
-            newEl.nagiLook = new Set(classesOf(settled[1][1] ?? "").filter((name) => name && !bound.has(name)));
-            return [[newEl, settled, oldValues]];
+            settled[1][1] = unbound(newEl, settled[1][1]);
+            return [[newEl, settled]];
         });
-
-    const styleOf = (text) => {
-        const style = document.createElement("div").style;
-        style.cssText = text ?? "";
-        return style;
-    };
-
-    const namesOf = (style) => Array.from({ length: style.length }, (_, i) => style.item(i));
-
-    const settleAttr = (el, attr, from, to) => {
-        const now = el.getAttribute(attr);
-        const whole = () => (to != null ? el.setAttribute(attr, to) : el.removeAttribute(attr));
-        if (now === from) return whole();
-        if (attr === "class") {
-            const [before, after] = [new Set(classesOf(from ?? "").filter(Boolean)), new Set(classesOf(to ?? "").filter(Boolean))];
-            before.forEach((name) => after.has(name) || el.classList.remove(name));
-            after.forEach((name) => before.has(name) || el.classList.add(name));
-            if (to == null && !el.classList.length) el.removeAttribute(attr);
-        } else if (attr === "style") {
-            const [before, after] = [styleOf(from), styleOf(to)];
-            if ([before, after, el.style].some((style) => namesOf(style).some((name) => !style.getPropertyValue(name)))) return whole();
-            new Set([...namesOf(before), ...namesOf(after)]).forEach((name) => {
-                const kept = el.style.getPropertyValue(name) === before.getPropertyValue(name) && el.style.getPropertyPriority(name) === before.getPropertyPriority(name);
-                if (!kept) return;
-                if (after.getPropertyValue(name)) el.style.setProperty(name, after.getPropertyValue(name), after.getPropertyPriority(name));
-                else el.style.removeProperty(name);
-            });
-            if (to == null && !el.style.length) el.removeAttribute(attr);
-        }
-    };
 
     const settle = (moving) => {
         if (!moving.length) return;
         void document.documentElement.offsetWidth;
         requestAnimationFrame(() =>
-            moving.forEach(([newEl, settled, oldValues]) => {
-                settleClass(newEl, oldValues[1][1], newEl.nagiMarkup);
-                newEl.nagiLook = newEl.nagiMarkup = newEl.nagiTouched = null;
-                settled.forEach(([attr, value], i) => attr === "class" || settleAttr(newEl, attr, oldValues[i][1], value));
-                const reruns = [...(newEl.nagiRuns ?? [])].filter((run) => rerunAtSettle.includes(run.attr));
-                reruns.forEach((run) => run());
-                if (reruns.some((run) => run.attr === "classname")) heldClasses(newEl).forEach((name) => newEl.classList.add(name));
+            moving.forEach(([newEl, settled]) => {
+                putSettled(newEl, settled);
+                [...(newEl.nagiRuns ?? [])].filter((run) => rerunAtSettle.includes(run.attr)).forEach((run) => run());
             }),
         );
     };
@@ -953,14 +901,7 @@
 
     const keyedWriters = {
         __proto__: null,
-        class: (el, sub, value) => {
-            const owned = (el.nagiOwnClasses ??= new Map());
-            const mine = value && (owned.get("." + sub)?.has(sub) || !hasOwnLook(el, sub));
-            el.classList.toggle(sub, !!value);
-            touchClass(el, sub);
-            if (!value) el.nagiLook?.delete(sub);
-            owned.set("." + sub, new Set(mine ? [sub] : []));
-        },
+        class: (el, sub, value) => el.classList.toggle(sub, !!value),
         style: (el, sub, value) => (unset(value) ? el.style.removeProperty(sub) : el.style.setProperty(sub, value)),
         dataset: (el, sub, value) =>
             unset(value) ? el.removeAttribute("data-" + sub) : el.setAttribute("data-" + sub, value),
@@ -1015,14 +956,13 @@
         const write = (value) => {
             const next = new Set(classesOf(value).filter(Boolean));
             const mine = new Set();
-            added.forEach((name) => next.has(name) || (bindEl.classList.remove(name), touchClass(bindEl, name)));
+            added.forEach((name) => next.has(name) || bindEl.classList.remove(name));
             next.forEach((name) => {
-                if (added.has(name) || !hasOwnLook(bindEl, name)) mine.add(name);
+                if (added.has(name) || !bindEl.classList.contains(name)) mine.add(name);
                 bindEl.classList.add(name);
-                touchClass(bindEl, name);
             });
             added = mine;
-            (bindEl.nagiOwnClasses ??= new Map()).set(write, mine);
+            (bindEl.nagiClasses ??= new Map()).set(write, mine);
         };
         return write;
     };

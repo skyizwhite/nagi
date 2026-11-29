@@ -293,10 +293,7 @@ For example, the server responds with:
 - A swap builds what it replaces anew, so a field inside loses its focus, its cursor and its scroll position. Don't swap a region that holds the field being typed in, such as a search box that searches as you type: answer with the results only.
 - An error response (not 2xx) is swapped in only if it has top-level elements whose `id`s are on the page.
 
-**Transitions.** When an `outer` or `inner` swap replaces an element with a new one of the same `id` and tag, the new one first shows the old one's `class`, `style`, `height` and `width`, and takes its own in the next frame, so CSS transitions run. `before`, `after`, `prepend` and `append` replace nothing, so their elements do not transition. Changes made to the new element before that frame are kept:
-
-- A class or style property another script changes stays as it set it, and so do `height` and `width`.
-- The class becomes the element's own classes plus what its `n-bind-class` bindings hold at that frame, so a binding that changes in between is followed.
+**Transitions.** When an `outer` or `inner` swap replaces an element with a new one of the same `id` and tag, the new one first shows the old one's `class`, `style`, `height` and `width`. In the next frame it takes back the look it had after set-up and its init handlers, and its class and style bindings run again, so CSS transitions run. `before`, `after`, `prepend` and `append` replace nothing, so their elements do not transition.
 
 | Response header | Effect |
 |---|---|

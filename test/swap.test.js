@@ -381,45 +381,10 @@ describe("cssMorph", () => {
         expect(page.$("#target").textContent).toBe("new");
     });
 
-    it("keeps what other code changes on a swapped element before the frame that settles it", async () => {
-        const frames = [];
-        const page = await mount(
-            `<div n-scope><button id="b" n-on-click="$get('/x')"></button><div id="target" class="old" style="color: red; width: 1px"></div></div>`,
-            {
-                server: () => `<div id="target" class="new" style="color: blue"></div>`,
-                beforeInit: (window) => (window.requestAnimationFrame = (fn) => frames.push(fn)),
-            },
-        );
-        page.$("#b").click();
-        await page.settle();
-        const target = page.$("#target");
-        expect(target.className).toBe("old");
-        target.classList.add("extra");
-        target.style.setProperty("margin-top", "2px");
-        frames.forEach((fn) => fn());
-        expect([...target.classList].sort()).toEqual(["extra", "new"]);
-        expect([target.style.color, target.style.width, target.style.marginTop]).toEqual(["blue", "", "2px"]);
-    });
-
     const heldFrames = () => {
         const frames = [];
         return { frames, beforeInit: (window) => (window.requestAnimationFrame = (fn) => frames.push(fn)) };
     };
-
-    it("keeps var() shorthands, priorities and changed sizes when other code changed the element before the frame", async () => {
-        const { frames, beforeInit } = heldFrames();
-        const page = await mount(
-            `<div n-scope><button id="b" n-on-click="$get('/x')"></button><div id="target" style="color: red" width="1"></div></div>`,
-            { server: () => `<div id="target" style="color: blue !important; padding: var(--gap)" width="2"></div>`, beforeInit },
-        );
-        page.$("#b").click();
-        await page.settle();
-        const target = page.$("#target");
-        target.style.setProperty("margin-top", "2px");
-        target.setAttribute("width", "5");
-        frames.forEach((fn) => fn());
-        expect([target.style.getPropertyValue("padding"), target.style.getPropertyPriority("color"), target.getAttribute("width")]).toEqual(["var(--gap)", "important", "5"]);
-    });
 
     it("leaves no empty class when the new element has none and other code changed it before the frame", async () => {
         const { frames, beforeInit } = heldFrames();
@@ -436,20 +401,6 @@ describe("cssMorph", () => {
         expect(target.hasAttribute("class")).toBe(false);
     });
 
-    it("leaves a style property other code set before the frame, and settles the rest", async () => {
-        const { frames, beforeInit } = heldFrames();
-        const page = await mount(
-            `<div n-scope><button id="b" n-on-click="$get('/x')"></button><div id="target" style="width: 1px; color: red; /* x; y */ height: 1px"></div></div>`,
-            { server: () => `<div id="target" style="color: blue"></div>`, beforeInit },
-        );
-        page.$("#b").click();
-        await page.settle();
-        const target = page.$("#target");
-        target.style.width = "50px";
-        frames.forEach((fn) => fn());
-        expect([target.style.width, target.style.color, target.style.height]).toEqual(["50px", "blue", ""]);
-    });
-
     it("does not put back a class its bind took off before the frame", async () => {
         const { frames, beforeInit } = heldFrames();
         const page = await mount(
@@ -463,49 +414,6 @@ describe("cssMorph", () => {
         expect(page.$("#target").className).toBe("card new");
         page.scope("#d").on = true;
         expect(page.$("#target").className).toBe("card new active");
-    });
-
-    it("keeps a bound class at the frame while its bind still waits for a new value", async () => {
-        const { frames, beforeInit } = heldFrames();
-        const page = await mount(
-            `<div id="d" n-scope="{ async state() { await new Promise(() => {}) } }"><button id="b" n-on-click="$get('/x')"></button><div id="target" class="card"></div></div>`,
-            { server: () => `<div id="target" class="card new" n-bind-class="globalThis.first ? state() : (globalThis.first = true, { active: true })"></div>`, beforeInit },
-        );
-        page.$("#b").click();
-        await page.settle();
-        frames.forEach((fn) => fn());
-        expect(page.$("#target").className).toBe("card new active");
-    });
-
-    it("does not put back a class a keyed bind took off before the frame", async () => {
-        const { frames, beforeInit } = heldFrames();
-        const page = await mount(
-            `<div id="d" n-scope="{ on: true }"><button id="b" n-on-click="$get('/x')"></button><div id="target" class="card"></div></div>`,
-            { server: () => `<div id="target" class="card new" n-bind-class.active="on ? true : Promise.resolve(false)"></div>`, beforeInit },
-        );
-        page.$("#b").click();
-        await page.settle();
-        page.scope("#d").on = false;
-        await later(0);
-        frames.forEach((fn) => fn());
-        expect(page.$("#target").classList.contains("active")).toBe(false);
-    });
-
-    it("keeps a class in the new element's markup that a bind also names, and a class a bind adds before the frame", async () => {
-        const { frames, beforeInit } = heldFrames();
-        const page = await mount(
-            `<div id="d" n-scope="{ open: true, active: false }"><button id="b" n-on-click="$get('/x')"></button><div id="target" class="card active"></div></div>`,
-            { server: () => `<div id="target" class="card open" n-bind-class="{ open, active }"></div>`, beforeInit },
-        );
-        page.$("#b").click();
-        await page.settle();
-        const scope = page.scope("#d");
-        scope.active = true;
-        frames.forEach((fn) => fn());
-        const target = page.$("#target");
-        expect([...target.classList].sort()).toEqual(["active", "card", "open"]);
-        scope.open = false;
-        expect(target.classList.contains("open")).toBe(true);
     });
 
     it("leaves no class attribute when only a bind gave one and let it go before the frame", async () => {
@@ -536,20 +444,6 @@ describe("cssMorph", () => {
         expect([page.$("#a").className, page.$("#c").className]).toEqual(["card", "card x"]);
     });
 
-    it("keeps a class at the frame that any of the binds naming it holds, without running class binds again", async () => {
-        const { frames, beforeInit } = heldFrames();
-        const page = await mount(
-            `<div id="d" n-scope="{ a: true, b: false }"><button id="b" n-on-click="$get('/x')"></button><div id="target" class="old"></div></div>`,
-            { server: () => `<div id="target" n-bind-class="{ x: a, runs: (globalThis.classRuns = (globalThis.classRuns ?? 0) + 1) > 0 }" n-bind-class.x="b"></div>`, beforeInit },
-        );
-        page.$("#b").click();
-        await page.settle();
-        const before = page.window.classRuns;
-        frames.forEach((fn) => fn());
-        expect(page.$("#target").classList.contains("x")).toBe(true);
-        expect(page.window.classRuns).toBe(before);
-    });
-
     it("keeps the classes of class binds next to a className bind at the frame", async () => {
         const { frames, beforeInit } = heldFrames();
         const page = await mount(
@@ -573,19 +467,6 @@ describe("cssMorph", () => {
         page.scope("#d").on = false;
         frames.forEach((fn) => fn());
         expect(page.$("#target").className).toBe("card");
-    });
-
-    it("puts a class a whole bind holds at the frame even when a keyed bind took it off before", async () => {
-        const { frames, beforeInit } = heldFrames();
-        const page = await mount(
-            `<div id="d" n-scope="{ a: true, b: true }"><button id="b" n-on-click="$get('/x')"></button><div id="target" class="x"></div></div>`,
-            { server: () => `<div id="target" class="card" n-bind-class="{ x: a }" n-bind-class.x="b"></div>`, beforeInit },
-        );
-        page.$("#b").click();
-        await page.settle();
-        page.scope("#d").b = false;
-        frames.forEach((fn) => fn());
-        expect(page.$("#target").className).toBe("card x");
     });
 
     it("takes off at the frame a class a bind added before the frame when the element was torn down", async () => {
