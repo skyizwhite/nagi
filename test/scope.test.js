@@ -202,15 +202,6 @@ describe("n-scope objects", () => {
         expect(page.$("#b").nagiProxy?.x).toBe(1);
     });
 
-    it("logs an n-scope object made from a built-in class, and leaves the element alone", async () => {
-        const page = await mount(
-            `<div id="a" n-scope="new Store()"></div><div id="b" n-scope="new Map()"></div>`,
-            { beforeInit: (window) => (window.Store = class extends window.Map {}) },
-        );
-        expect(page.$("#a").nagiProxy).toBeFalsy();
-        expect(page.errors).toHaveLength(2);
-    });
-
     it("takes an object made with Object.create of a plain object", async () => {
         const page = await mount(`
             <div id="d" n-scope="Object.create({ inc() { this.n++ } }, { n: { value: 0, enumerable: true, writable: true } })"></div>

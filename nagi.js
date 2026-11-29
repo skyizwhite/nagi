@@ -62,8 +62,7 @@
     const nativeCode = /^function[^{]*\{\s*\[native code\]\s*\}$/;
 
     const giveHelpers = (raw, el, outer) => {
-        Object.entries({ ...helpers(), _nagiEl: el }).forEach(([key, value]) => define(raw, key, value, false));
-        Object.defineProperty(raw, "$refs", { value: refsOf(outer), writable: false, enumerable: false, configurable: true });
+        Object.entries({ ...helpers(), _nagiEl: el, $refs: refsOf(outer) }).forEach(([key, value]) => define(raw, key, value, false));
         return raw;
     };
 
@@ -257,7 +256,7 @@
         _nagiStop() {
             read?.abort();
             this._nagiAbort.abort();
-            asNagi(() => (this._nagiAbort = new AbortController()));
+            this._nagiAbort = new AbortController();
         },
         $fetch(url, method, data, options) {
             options ??= {};
@@ -308,7 +307,7 @@
             }
 
             if (!stale) {
-                asNagi(() => (this._nagiAbort = new AbortController()));
+                this._nagiAbort = new AbortController();
                 if (reading) read = controller;
                 if (reading && el) el.nagiRead = controller;
             }
@@ -324,7 +323,7 @@
                 controller.abort();
             }, Math.min(timeout, 2147483647));
             pending++;
-            asNagi(() => (this.$fetching = true));
+            this.$fetching = true;
 
             fetch(url, opts)
                 .then(async (res) => {
@@ -365,7 +364,7 @@
                     if (read === controller) read = null;
                     if (el?.nagiRead === controller) el.nagiRead = null;
                     if (deduped) writing.delete(write);
-                    if (!--pending) asNagi(() => (this.$fetching = false));
+                    if (!--pending) this.$fetching = false;
                     if (done) report("fetchdone", done);
                 });
         },
@@ -729,12 +728,6 @@
         return true;
     };
 
-    const builtIn = (obj) => {
-        for (let p = Object.getPrototypeOf(obj); p && Object.getPrototypeOf(p); p = Object.getPrototypeOf(p))
-            if (Object.hasOwn(p, "constructor") && /\[native code\]/.test(Function.prototype.toString.call(p.constructor)))
-                return true;
-    };
-
     const boundFns = new WeakMap();
     const boundTo = (outer, fn) => {
         const fns = boundFns.get(outer) ?? boundFns.set(outer, new WeakMap()).get(outer);
@@ -757,7 +750,6 @@
                 const value = outer[name];
                 return typeof value === "function" ? boundTo(outer, value) : value;
             },
-            set: (_, name) => (console.error("[Nagi] n-scope cannot assign a name of an outer scope:", name, currentEl), true),
         });
         try {
             return fn(names);
@@ -770,7 +762,7 @@
         const base = dataEl.getAttribute("n-scope")?.trim();
         const made = base ? runWithEl(dataEl, () => withOuterNames(outer, (names) => evaluate(base, names, Object.freeze({}), dataEl, undefined, "n-scope"))) : {};
         try {
-            if (made !== null && typeof made === "object" && typeof made.then !== "function" && !builtIn(made)) {
+            if (made !== null && typeof made === "object" && typeof made.then !== "function") {
                 const descriptors = Object.getOwnPropertyDescriptors(made);
                 Object.keys(descriptors).forEach((key) => reserved(key, dataEl) && delete descriptors[key]);
                 Object.values(descriptors).forEach((d) => {
@@ -787,17 +779,6 @@
     };
 
     const announcers = new WeakMap();
-
-    let nagiWriting = false;
-    const asNagi = (fn) => {
-        const was = nagiWriting;
-        nagiWriting = true;
-        try {
-            return fn();
-        } finally {
-            nagiWriting = was;
-        }
-    };
 
     const reactive = (rawData, outer) => {
         const trackedDeps = new Map();
@@ -830,12 +811,6 @@
                 return Reflect.get(obj, prop, receiver);
             },
             set(obj, prop, val, receiver) {
-                const byNagi = nagiWriting;
-                nagiWriting = false;
-                if (!byNagi && typeof prop === "string" && /^(\$|_nagi)/i.test(prop)) {
-                    console.error("[Nagi] this name is Nagi's own, so it cannot be assigned:", prop, currentEl ?? obj._nagiEl ?? document);
-                    return true;
-                }
                 if (fromOuter(obj, prop)) return Reflect.set(outer, prop, val);
                 const found = descriptorOf(obj, prop);
                 if (found && "value" in found && val !== Object(val) && Object.is(obj[prop], val)) return true;

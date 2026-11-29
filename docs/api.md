@@ -51,8 +51,8 @@ Makes a reactive scope from an object. Elements inside it can read and write its
 
 - The value can be any expression that gives an object, such as `n-scope="makeCart($el)"`. Write methods with method syntax (`inc() { this.n++ }`), not arrow functions, and reach the scope through `this`.
 - The scope is a copy of the object: its own properties, getters and setters included, on the same prototype. Code that keeps a reference to the original object changes the original, not the scope, so a method written as `inc() { state.n++ }` updates nothing; write `this.n++`. Objects that use `#private` fields do not work, since the copy has none.
-- The value can read the names of outer scopes, once when the scope is made, but not Nagi's `$` names other than `$el`. In it, `this` is not the scope, and assigning a name of an outer scope logs an error and does nothing.
-- `n-scope` with no value makes an empty scope. If the value throws, or gives a promise, a built-in object such as a `Map`, or no object at all, Nagi logs an error and leaves the element, its attributes and what is inside it alone, as with `n-ignore`. To set it up once fixed, call `nagi.destroy` and then `nagi.init` on it.
+- The value can read the names of outer scopes, once when the scope is made, but not Nagi's `$` names other than `$el`. In it, `this` is not the scope, and it cannot assign the names of outer scopes.
+- `n-scope` with no value makes an empty scope. If the value throws, or gives a promise or no object at all, Nagi logs an error and leaves the element, its attributes and what is inside it alone, as with `n-ignore`. To set it up once fixed, call `nagi.destroy` and then `nagi.init` on it.
 - Scopes nest. Inner elements can use the names of outer scopes too, and assigning such a name changes it in the scope that has it.
 
 ### `n-let-<name>`
@@ -208,7 +208,7 @@ Pick the values a request needs from `$dataset()` rather than sending all of it.
 
 ## Helpers
 
-Every scope has these names. They are not sent with the scope. Defining these names, or any name that starts with `$` or `_nagi`, in `n-scope` or `n-let-*` logs an error and leaves it out. Assigning one of them, or another of Nagi's names of the scope, logs an error and changes nothing. Other names that start with `$`, such as a `$` that a script defines on `window`, are plain globals and are not Nagi's.
+Every scope has these names. They are not sent with the scope. Defining these names, or any name that starts with `$` or `_nagi`, in `n-scope` or `n-let-*` logs an error and leaves it out. Don't assign them. Other names that start with `$`, such as a `$` that a script defines on `window`, are plain globals and are not Nagi's.
 
 | Helper | Description |
 |---|---|
