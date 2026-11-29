@@ -568,7 +568,6 @@
     };
 
     const attributesToSettle = ["style", "class", "height", "width"];
-    const rerunAtSettle = ["style", "class", "classname", "height", "width"];
 
     const readSettled = (el) => attributesToSettle.map((attr) => [attr, el.getAttribute(attr)]);
 
@@ -608,7 +607,7 @@
         requestAnimationFrame(() =>
             moving.forEach(([newEl, settled]) => {
                 putSettled(newEl, settled);
-                [...(stateOf(newEl).runs ?? [])].filter((run) => rerunAtSettle.includes(run.attr)).forEach((run) => run());
+                [...(stateOf(newEl).runs ?? [])].filter((run) => attributesToSettle.includes(run.attr)).forEach((run) => run());
             }),
         );
     };
@@ -949,7 +948,7 @@
             new NativePromise((resolve, reject) => value.then(resolve, reject))
                 .then((resolved) => mine === latest && !run?.gone && write(resolved, true))
                 .catch((err) => mine === latest && !run?.gone && console.error("[Nagi] failed to run:", val, "\n", err, ...runPlace(run)));
-        }, bindEl, bindEl, /^class(name|list)$/i.test(main) ? "classname" : main, name);
+        }, bindEl, bindEl, /^class(name|list)?$/i.test(main) ? "class" : main, name);
     };
 
     const init = (baseEl) => initRoots([baseEl]);
