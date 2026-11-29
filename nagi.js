@@ -69,7 +69,25 @@
 
     const hostOf = (scope) => current.el ?? internalsOf(scope).el;
 
-    let heldRuns = null;
+    const holder = (flush) => {
+        let held = null;
+        return {
+            hold(fn) {
+                if (held) return fn();
+                const mine = (held = []);
+                try {
+                    return fn();
+                } finally {
+                    held = null;
+                    flush(mine);
+                }
+            },
+            add: (...items) => !!held && (held.push(...items), true),
+            some: (test) => !!held?.some(test),
+        };
+    };
+
+    const refChanges = holder((runs) => new Set(runs).forEach((run) => run()));
 
     const tracker = () => {
         const deps = new Map();
@@ -81,21 +99,9 @@
         };
         const trigger = (keys, cause, holdable = false) => {
             const runs = new Set(keys.flatMap((key) => [...(deps.get(key) ?? [])]));
-            if (holdable && heldRuns) runs.forEach((run) => heldRuns.add(run));
-            else runs.forEach((run) => run(cause));
+            if (!(holdable && refChanges.add(...runs))) runs.forEach((run) => run(cause));
         };
         return { track, trigger };
-    };
-
-    const holdRefs = (fn) => {
-        if (heldRuns) return fn();
-        const held = (heldRuns = new Set());
-        try {
-            return fn();
-        } finally {
-            heldRuns = null;
-            held.forEach((run) => run());
-        }
     };
 
     const refsOwn = new WeakMap();
@@ -503,7 +509,7 @@
     const swap = (text) => {
         const moving = [];
         try {
-            return holdRefs(() => swapAll(text, moving));
+            return refChanges.hold(() => swapAll(text, moving));
         } finally {
             settle(moving);
         }
@@ -525,7 +531,7 @@
                 : [];
 
             applied++;
-            holdInits(() => {
+            inits.hold(() => {
                 if (strategy === "inner") {
                     [...target.children].forEach(drop);
                     target.replaceChildren(...kids);
@@ -930,17 +936,24 @@
 
     const init = (baseEl) => initRoots([baseEl]);
 
-    const settingUp = [];
+    const inits = holder((els) =>
+        els.forEach((el) => {
+            if (!stateOf(el).initDue || !el.isConnected) return;
+            recordOf(el).initDue = false;
+            dispatch(el, "init", { bubbles: false });
+        }),
+    );
+
+    const settingUp = holder(() => {});
+
     const initRoots = (roots) =>
         runWithEl(null, () =>
-            holdInits(() => {
-                settingUp.push(...roots);
-                try {
+            inits.hold(() =>
+                settingUp.hold(() => {
+                    settingUp.add(...roots);
                     setUp(roots);
-                } finally {
-                    settingUp.length -= roots.length;
-                }
-            }),
+                }),
+            ),
         );
 
     const makeScopes = (dataEl) => {
@@ -974,7 +987,7 @@
         starts.forEach((start) => start());
 
         each("*").forEach((bindEl) => {
-            if (stateOf(bindEl).bound) return void (stateOf(bindEl).initDue && heldInits.push(bindEl));
+            if (stateOf(bindEl).bound) return void (stateOf(bindEl).initDue && inits.add(bindEl));
             const entries = [...bindEl.attributes].flatMap(({ name, value }) => {
                 const found = sourceOf(bindEl, name, value);
                 return found ? [{ ...found, name }] : [];
@@ -993,25 +1006,8 @@
                 if (listens) listen(bindEl, key, fn, proxyData, name);
                 else bindProp(bindEl, key, fn, name);
             }
-            heldInits.push(bindEl);
+            inits.add(bindEl);
         });
-    };
-
-    let heldInits = null;
-
-    const holdInits = (fn) => {
-        if (heldInits) return fn();
-        const held = (heldInits = []);
-        try {
-            return fn();
-        } finally {
-            heldInits = null;
-            held.forEach((el) => {
-                if (!stateOf(el).initDue || !el.isConnected) return;
-                recordOf(el).initDue = false;
-                dispatch(el, "init", { bubbles: false });
-            });
-        }
     };
 
     const isElement = (name, el) => el?.nodeType === 1 || void console.error(`[Nagi] nagi.${name} needs an element:`, el);
