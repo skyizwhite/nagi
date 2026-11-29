@@ -18,7 +18,7 @@
         }
     };
 
-    const runWithEl = (el, fn, run = null, site = null) => within({ el, run, site }, fn);
+    const runWithEl = (el, fn, run = null, site = null) => within({ el, run, site, gen: el ? genOf(el) : undefined }, fn);
 
     // Utility functions
     const dispatch = (el, name, opts) => el.dispatchEvent(new CustomEvent(name, { bubbles: true, detail: {}, ...opts }));
@@ -32,12 +32,11 @@
         }
     };
 
-    const define = (obj, key, value, enumerable = true) =>
-        Object.defineProperty(obj, key, { value, writable: true, enumerable, configurable: true });
+    const define = (obj, key, value) => Object.defineProperty(obj, key, { value, writable: true, enumerable: true, configurable: true });
 
-    const evaluate = (expression, data, thisArg, el, host = Object.create(null), name) => {
+    const evaluate = (expression, data, thisArg, el, name, site = null) => {
         try {
-            return new Function("__data", "$el", "__host", `with(__data) with(__host) {return (${expression}\n)}`).call(thisArg, data, el, host);
+            return new Function("__nagi", "__data", `with(__nagi) with(__data) {return (${expression}\n)}`).call(thisArg, layerOf(data, el, site), data);
         } catch (err) {
             console.error("[Nagi] failed to evaluate:", expression, "\n", err, "in", el ?? "the page", ...(name ? [name] : []));
             return failed;
@@ -47,6 +46,7 @@
     const records = new WeakMap();
     const recordOf = (el) => records.get(el) ?? records.set(el, { gen: 0 }).get(el);
     const stateOf = (el) => records.get(el) ?? {};
+    const genOf = (el) => stateOf(el).gen ?? 0;
 
     const leftAlone = (el) => {
         for (; el; el = el.parentElement) if (stateOf(el).broken || el.hasAttribute("n-ignore")) return true;
@@ -135,20 +135,22 @@
         return refs;
     };
 
-    const outdated = () => current.gen !== undefined && stateOf(current.el).gen !== current.gen;
+    const outdated = (el, gen) => gen !== undefined && genOf(el) !== gen;
 
-    const cannotStart = (el, scope) => !!stateOf(el).gone || outdated() || !!internalsOf(scope)?.gone;
+    const cannotStart = (scope) => outdated(current.el, current.gen) || outdated(internalsOf(scope).el, internalsOf(scope).gen);
 
-    const hostHelpers = ["$dispatch", "$dataset", "$get", "$post", "$put", "$patch", "$delete", "$fetch", "$debounce", "$watch", "$persist"];
-
-    const hostLayer = (el, scope, site) => {
+    const layerOf = (data, el, site) => {
+        const helpers = internalsOf(data)?.helpers;
+        const gen = genOf(el);
         const made = Object.create(null);
-        const gen = stateOf(el).gen;
         return new Proxy(made, {
-            has: (_, name) => hostHelpers.includes(name),
-            get: (_, name) =>
-                hostHelpers.includes(name) ? (made[name] ||= (...args) => within({ ...current, el, site, gen }, () => scope[name](...args))) : undefined,
-            set: (_, name, value) => Reflect.set(scope, name, value),
+            has: (_, name) => name === "$el" || (!!helpers && helperNames.has(name)),
+            get: (_, name) => {
+                if (name === "$el") return el;
+                if (!helpers || !helperNames.has(name)) return undefined;
+                if (!Object.hasOwn(helpers, name)) return data[name];
+                return (made[name] ||= (...args) => within({ ...current, el, site, gen }, () => helpers[name](...args)));
+            },
         });
     };
 
@@ -171,7 +173,7 @@
     const runPlace = (run) => ["in", run.owner ?? "the page", run.label ?? "$watch"];
 
     const watch = (fn, el = current.el, owner = el, attr, label) => {
-        if (stateOf(owner).gone || outdated()) return Object.assign(() => {}, { gone: true, deps: new Set(), children: [] });
+        if (outdated(current.el, current.gen)) return Object.assign(() => {}, { gone: true, deps: new Set(), children: [] });
         const run = (cause) => {
             if (run.gone || run === current.run) return;
             if (run.active) {
@@ -232,10 +234,10 @@
         const reading = /^(GET|HEAD|OPTIONS)$/.test(method);
         const inQuery = /^(GET|HEAD|DELETE)$/.test(method);
         const dedupe = options.dedupe !== false;
-        const stale = cannotStart(el, scope);
-        const gen = stateOf(el).gen;
+        const stale = cannotStart(scope);
+        const gen = genOf(el);
         const report = (name, detail, cancelable = false) =>
-            dispatch(!stale && el?.isConnected && stateOf(el).gen === gen ? el : document, name, { detail, cancelable });
+            dispatch(!stale && el?.isConnected && genOf(el) === gen ? el : document, name, { detail, cancelable });
 
         const body = runWithEl(el, () => bodyOf(data));
         const entries = [...body];
@@ -329,7 +331,7 @@
                 return datasets;
             },
             $watch(fn) {
-                if (!st.gone) watch(fn, hostOf(scope));
+                if (!cannotStart(scope)) watch(fn, hostOf(scope));
             },
             $dispatch(evt, detail, opts) {
                 dispatch(hostOf(scope) ?? document, evt, { detail, ...opts });
@@ -338,7 +340,7 @@
                 const { key: given, abortable = false } = typeof options === "object" && options ? options : { abortable: !!options };
                 const el = hostOf(scope);
                 const signal = abortable && st.abort.signal;
-                if (cannotStart(el, scope)) return;
+                if (cannotStart(scope)) return;
                 const timers = (recordOf(el ?? document).timers ||= new Map());
                 const site = current.run?.key ?? current.site ?? "";
                 const key = given !== undefined ? given : `\0${site}`;
@@ -350,7 +352,7 @@
             },
             $persist(prop, key) {
                 const el = hostOf(scope);
-                if (cannotStart(el, scope)) return;
+                if (cannotStart(scope)) return;
                 key = key || `_nagiProp-${prop}`;
                 const warned = new Set();
                 const warn = (doing, err) => {
@@ -479,15 +481,12 @@
         [el, ...el.querySelectorAll("*")].forEach((node) => {
             const record = stateOf(node);
             const st = internalsOf(record.proxy ?? record.own);
-            if (st) {
-                stopScope(st);
-                st.gone = true;
-            }
+            if (st) stopScope(st);
             record.read?.abort();
             record.runs?.forEach(kill);
             record.cleanup?.forEach((clean) => clean());
             record.timers?.forEach(clearTimeout);
-            records.set(node, { gen: (record.gen ?? 0) + 1, gone: true, refScope: record.refScope });
+            records.set(node, { gen: genOf(node) + 1, refScope: record.refScope });
         });
         [el, ...el.querySelectorAll("[n-ref]")].forEach((node) => {
             const scopeEl = stateOf(node).refScope;
@@ -610,7 +609,6 @@
         const names = new Proxy(Object.create(null), {
             has: (_, name) => open && typeof name === "string" && name in outer,
             get: (_, name) => {
-                if (helperNames.has(name)) return undefined;
                 const value = outer[name];
                 return typeof value === "function" ? boundTo(outer, value) : value;
             },
@@ -624,7 +622,7 @@
 
     const baseOf = (dataEl, outer) => {
         const base = dataEl.getAttribute("n-scope")?.trim();
-        const made = base ? runWithEl(dataEl, () => withOuterNames(outer, (names) => evaluate(base, names, Object.freeze({}), dataEl, undefined, "n-scope"))) : {};
+        const made = base ? runWithEl(dataEl, () => withOuterNames(outer, (names) => evaluate(base, names, Object.freeze({}), dataEl, "n-scope"))) : {};
         try {
             if (made !== null && typeof made === "object" && typeof made.then !== "function") {
                 const descriptors = Object.getOwnPropertyDescriptors(made);
@@ -644,13 +642,13 @@
 
     const reactive = (raw, outer, el) => {
         const { track, trigger } = tracker();
-        const st = { el, raw, trigger, gone: false, fetching: false, pending: 0, writing: new Set(), controllers: new Set(), read: null, abort: new AbortController() };
+        const st = { el, gen: genOf(el), raw, trigger, fetching: false, pending: 0, writing: new Set(), controllers: new Set(), read: null, abort: new AbortController() };
         const fromOuter = (obj, prop) => !(prop in obj) && !!outer && prop in outer;
 
         const proxy = new Proxy(raw, {
             has(obj, prop) {
-                if (prop === "$el" || prop === "__host") return false;
-                if (helperNames.has(prop) || prop in obj) return true;
+                if (helperNames.has(prop)) return false;
+                if (prop in obj) return true;
                 track(prop);
                 return !!outer && prop in outer;
             },
@@ -710,7 +708,7 @@
         attrs.forEach(({ name, value }) => {
             const key = name.match(/^n-let-(.+)$/)?.[1];
             if (!key || reserved(key, dataEl)) return;
-            const result = value.trim() ? runWithEl(dataEl, () => evaluate(value, proxyData, proxyData, dataEl, undefined, name)) : undefined;
+            const result = value.trim() ? runWithEl(dataEl, () => evaluate(value, proxyData, proxyData, dataEl, name, name)) : undefined;
             if (result === failed) return;
             try {
                 if (!(key in base) || !Reflect.set(proxyData, key, result)) giveName(dataEl, key, result);
@@ -947,7 +945,6 @@
 
     const makeScopes = (dataEl) => {
         if (stateOf(dataEl).broken || dataEl.hasAttribute("n-ignore")) return;
-        recordOf(dataEl).gone = false;
         makeScope(dataEl);
         if (stateOf(dataEl).broken) return;
         for (const child of [...dataEl.children]) if (child.parentElement === dataEl) makeScopes(child);
@@ -987,7 +984,7 @@
 
             const proxyData = getClosestProxy(bindEl);
             const made = entries.flatMap((entry) => {
-                const fn = evaluate(entry.source, proxyData, proxyData, bindEl, hostLayer(bindEl, proxyData, entry.name), entry.name);
+                const fn = evaluate(entry.source, proxyData, proxyData, bindEl, entry.name, entry.name);
                 return fn === failed ? [] : [{ ...entry, fn }];
             });
 

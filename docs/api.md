@@ -226,7 +226,7 @@ Every scope has these names. They are not sent with the scope. Defining these na
 
 **`$debounce(fn, ms, { key, abortable })`.** Calls from the same place count as one, so only the last runs:
 
-- The same place is the same attribute or `$watch`, or, for `.debounce<ms>` and `this.$debounce`, the same handler.
+- The same place is the same attribute or `$watch`, including the `this.$debounce` of a method it calls before its first `await`.
 - To choose which calls count as one, pass a `key`; calls from the same element with the same key count as one. Pass one to each `$debounce` when one place has several, for `this.$debounce` after an `await`, and in the `$watch`es that a `$watch` or `n-bind-*` makes when any of those watches is made only under some condition.
 - `abortable: true` drops a run still waiting when the scope starts a request.
 
