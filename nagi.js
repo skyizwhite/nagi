@@ -788,23 +788,6 @@
         return now !== Object(now) && had !== Object(had) && String(had) === String(now);
     };
 
-    const liveProps = /^(value|checked|selectedIndex|valueAsNumber|valueAsDate|selected)$/;
-    const sameGroup = (a, b) => a === b || (a?.type === "radio" && b?.type === "radio" && !!a.name && a.name === b.name && a.form === b.form);
-    const focused = (el) => !!el && sameGroup(document.activeElement, el);
-
-    document.addEventListener(
-        "focusout",
-        (e) => {
-            const left = e.target;
-            if (left?.nodeType !== 1 || sameGroup(e.relatedTarget, left)) return;
-            const members = left.type === "radio" && left.name ? [...document.querySelectorAll("input[type=radio]")].filter((el) => sameGroup(el, left)) : [left];
-            members
-                .flatMap((el) => [el, ...el.querySelectorAll("option")])
-                .forEach((el) => el.nagiRuns?.forEach((run) => run.nagiRetry?.()));
-        },
-        true,
-    );
-
     const fieldOf = (inputEl, scopeEl) => {
         const { nagiProxy: proxyData, nagiRaw: rawData } = scopeEl;
         const { name, type, form } = inputEl;
@@ -964,13 +947,9 @@
     const bindProp = (bindEl, key, val, name) => {
         const [main, ...rest] = key.split(".");
         const writeOnly = writerOf(bindEl, main, rest.join("."));
-        const live = !rest.length && liveProps.test(main);
         const fieldOfBind = () => (bindEl.nagiReread ? bindEl : bindEl.closest("select"));
-        let skipped = false;
         const write = (value, later) => {
             const field = fieldOfBind();
-            if (live && focused(field ?? bindEl)) return void (skipped = true);
-            skipped = false;
             const before = field?.nagiFieldValue?.();
             const reread = () => field && !sameValue(before, field.nagiFieldValue?.()) && field.nagiReread?.();
             if (!later) {
@@ -989,7 +968,6 @@
                 .then((resolved) => mine === latest && !run?.gone && write(resolved, true))
                 .catch((err) => mine === latest && !run?.gone && console.error("[Nagi] failed to run:", val, "\n", err, ...runPlace(run)));
         }, bindEl, bindEl, /^class(name|list)$/i.test(main) ? "classname" : main, name);
-        run.nagiRetry = () => skipped && run();
     };
 
     const init = (baseEl) => initRoots([baseEl]);
