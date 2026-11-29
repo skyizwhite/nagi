@@ -68,7 +68,7 @@ Adds one name to the scope from an expression, which can use the names of outer 
 
 - Write it on the element of `n-scope`; elsewhere Nagi logs an error and ignores it.
 - It adds the name to the scope (the copy of the `n-scope` object), or sets it there if the object has it; the object itself is not changed.
-- Names starting with `$` or `_nagi` are Nagi's, here, as keys of the `n-scope` object and as names of `n-form` fields. Nagi logs an error and leaves such a name out.
+- Names starting with `$` are Nagi's, and so is `__proto__`, here, as keys of the `n-scope` object and as names of `n-form` fields. Nagi logs an error and leaves such a name out.
 
 ### `n-bind-<property>`
 
@@ -207,7 +207,7 @@ Pick the values a request needs from `$dataset()` rather than sending all of it.
 
 ## Helpers
 
-Every scope has these names. They are not sent with the scope. Defining these names, or any name that starts with `$` or `_nagi`, in `n-scope` or `n-let-*` logs an error and leaves it out. Don't assign them.
+Every scope has these names. They are not sent with the scope. Defining these names, or any name that starts with `$`, in `n-scope` or `n-let-*` logs an error and leaves it out. Don't assign them.
 
 | Helper | Description |
 |---|---|
@@ -226,7 +226,7 @@ Every scope has these names. They are not sent with the scope. Defining these na
 
 **`$debounce(fn, ms, { key, abortable })`.** Calls from the same place count as one, so only the last runs:
 
-- The same place is the same attribute or `$watch`, or, for `.debounce<ms>` and `this.$debounce`, the same handler.
+- The same place is the same attribute or `$watch`, including the `this.$debounce` of a method it calls before its first `await`.
 - To choose which calls count as one, pass a `key`; calls from the same element with the same key count as one. Pass one to each `$debounce` when one place has several, for `this.$debounce` after an `await`, and in the `$watch`es that a `$watch` or `n-bind-*` makes when any of those watches is made only under some condition.
 - `abortable: true` drops a run still waiting when the scope starts a request.
 

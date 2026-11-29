@@ -25,6 +25,17 @@ describe("$dispatch", () => {
 });
 
 describe("$dataset", () => {
+    it("acts from the element whose handler calls an n-let function, reading its data-* and sending its request events to it", async () => {
+        const page = await mount(
+            `<ul n-scope n-let-remove="() => $delete('/items/' + $dataset().id)"><li data-id="7"><button id="b" n-on-click="remove()" n-on-fetchdone="this.done = true"></button></li></ul>`,
+            { server: () => "" },
+        );
+        page.$("#b").click();
+        await page.settle();
+        expect(page.requests[0].url).toBe("http://localhost/items/7");
+        expect(page.scope("#b").done).toBe(true);
+    });
+
     it("$dataset merges data-* from the element up to the page, the nearest winning", async () => {
         const page = await mount(`
             <div data-a="outside">
