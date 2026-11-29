@@ -342,4 +342,5 @@ row.remove();
 ```
 
 - An element whose `n-*` attributes change needs `nagi.destroy` and then `nagi.init`.
+- `nagi.init` called while Nagi sets up the element, as from its own `n-scope`, `n-let-*` or bindings, logs an error and does nothing. Init handlers run after the set-up, so they can call it.
 - Both log an error when given something that is not an element.

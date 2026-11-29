@@ -197,17 +197,19 @@ describe("nagi.destroy", () => {
         expect([scope.inits, scope.destroys]).toEqual([1, 1]);
     });
 
-    it("sets up the rest of the page when a bind, n-scope, n-let-* or init handler sets its element up again every time", async () => {
+    it("sets up the rest of the page when a bind, n-scope, n-let-* or init handler sets its element up again every time, refusing it during set-up", async () => {
         const page = await mount(`
             <div n-scope>
                 <span n-bind-title="nagi.destroy($el), nagi.init($el)"></span>
                 <div n-scope="{ x: (nagi.destroy($el), nagi.init($el), 1) }"></div>
                 <div n-scope n-let-x="nagi.destroy($el), nagi.init($el), 1"></div>
                 <span n-on-init="nagi.destroy($el), nagi.init($el)"></span>
+                <div n-scope n-let-a="nagi.destroy($el), nagi.init($el), 1" n-let-b="nagi.destroy($el), nagi.init($el), 1"></div>
                 <span id="ok" n-bind-title="'ok'"></span>
             </div>
         `);
         expect(page.$("#ok").title).toBe("ok");
+        expect(page.errors.map(([message]) => message)).toContain("[Nagi] nagi.init cannot run while Nagi sets up the element:");
     });
 
     it("sends the events of a request started before its element was set up again to document", async () => {

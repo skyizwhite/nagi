@@ -1083,7 +1083,18 @@
 
     const init = (baseEl) => initRoots([baseEl]);
 
-    const initRoots = (roots) => runWithEl(null, () => holdInits(() => setUp(roots)));
+    const settingUp = [];
+    const initRoots = (roots) =>
+        runWithEl(null, () =>
+            holdInits(() => {
+                settingUp.push(...roots);
+                try {
+                    setUp(roots);
+                } finally {
+                    settingUp.length -= roots.length;
+                }
+            }),
+        );
 
     const makeScopes = (dataEl) => {
         if (dataEl.nagiBroken || dataEl.hasAttribute("n-ignore")) return;
@@ -1161,7 +1172,12 @@
     const isElement = (name, el) => el?.nodeType === 1 || void console.error(`[Nagi] nagi.${name} needs an element:`, el);
 
     window.nagi = Object.freeze({
-        init: (el) => void (isElement("init", el) && (el.getRootNode({ composed: true }) === document ? init(el) : console.error("[Nagi] nagi.init needs an element in the page:", el))),
+        init: (el) => {
+            if (!isElement("init", el)) return;
+            if (el.getRootNode({ composed: true }) !== document) return console.error("[Nagi] nagi.init needs an element in the page:", el);
+            if (settingUp.some((root) => root.contains(el) || el.contains(root))) return console.error("[Nagi] nagi.init cannot run while Nagi sets up the element:", el);
+            init(el);
+        },
         destroy: (el) => void (isElement("destroy", el) && drop(el)),
     });
 
