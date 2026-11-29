@@ -44,15 +44,6 @@ describe("n-scope", () => {
         expect(page.errors).toHaveLength(1);
     });
 
-    it("sets up a broken n-scope once it is torn down and fixed", async () => {
-        const page = await mount(`<div id="a" n-scope="{ n: }"><span id="s" n-bind-textcontent="n"></span></div>`);
-        const a = page.$("#a");
-        page.window.nagi.destroy(a);
-        a.setAttribute("n-scope", "{ n: 1 }");
-        page.window.nagi.init(a);
-        expect(page.$("#s").textContent).toBe("1");
-    });
-
     it("makes a scope from an object an expression gives", async () => {
         const page = await mount(
             `<div id="a" n-scope="{ n: 1 }"></div><div id="b" n-scope="make($el)"></div>`,

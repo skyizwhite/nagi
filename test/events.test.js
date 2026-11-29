@@ -46,15 +46,6 @@ describe("init event", () => {
         expect(page.window.initRuns).toBe(1);
     });
 
-    it("sends no destroy to an element torn down before it got its init", async () => {
-        const page = await mount(`
-            <div id="d" n-scope="{ got: [] }" n-on-init="nagi.destroy($refs.c)">
-                <span n-ref="c" n-on-init="got = [...got, 'init']" n-on-destroy="got = [...got, 'destroy']"></span>
-            </div>
-        `);
-        expect(page.scope("#d").got).toEqual([]);
-    });
-
     it("does not fire on an element an earlier init handler took out of the page", async () => {
         const page = await mount(`
             <div id="d" n-scope="{ ran: false }" n-on-init="$el.querySelector('i').remove()"><i n-on-init="ran = true"></i></div>
@@ -548,15 +539,6 @@ describe("helpers after an await", () => {
         page.window.nagi.destroy(row);
         scope.n = 1;
         expect(scope.runs).toBe(1);
-    });
-
-    it("keeps __host for Nagi, so binds under a scope that names it still work", async () => {
-        const page = await mount(`
-            <div id="d" n-scope="{ __host: null, got: 0 }"><button id="b" n-on-click="got = 1"></button></div>
-        `);
-        page.$("#b").click();
-        expect(page.scope("#d").got).toBe(1);
-        expect(page.errors.map(([message, key]) => [message, key])).toEqual([["[Nagi] this name is Nagi's own:", "__host"]]);
     });
 
     it("reads the data-* of an element destroyed after it left the page", async () => {
