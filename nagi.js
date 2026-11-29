@@ -36,8 +36,12 @@
         }
     };
 
+    const records = new WeakMap();
+    const recordOf = (el) => records.get(el) ?? records.set(el, { gen: 0 }).get(el);
+    const stateOf = (el) => records.get(el) ?? {};
+
     const leftAlone = (el) => {
-        for (; el; el = el.parentElement) if (el.nagiBroken || el.hasAttribute("n-ignore")) return true;
+        for (; el; el = el.parentElement) if (stateOf(el).broken || el.hasAttribute("n-ignore")) return true;
         return false;
     };
 
@@ -47,16 +51,10 @@
     };
 
     const closestScope = (el) => {
-        for (; el; el = el.parentElement) if (el.nagiProxy) return el;
+        for (; el; el = el.parentElement) if (stateOf(el).proxy) return el;
     };
 
-    const ownScopes = new WeakMap();
-    const getClosestProxy = (el) => {
-        const scope = closestScope(el)?.nagiProxy;
-        if (scope) return scope;
-        if (!ownScopes.has(el)) ownScopes.set(el, reactive(giveHelpers({}, el)));
-        return ownScopes.get(el);
-    };
+    const getClosestProxy = (el) => stateOf(closestScope(el)).proxy ?? (recordOf(el).own ??= reactive(giveHelpers({}, el)));
 
     const hostOf = (scope) => currentEl ?? scope._nagiEl;
 
@@ -133,9 +131,11 @@
     let currentStale = false;
     const startsWork = /^\$(watch|persist|debounce|get|post|put|patch|delete|fetch)$/;
 
+    const cannotStart = (el, scope) => !!stateOf(el).gone || currentStale || staleScope(scope);
+
     const staleScope = (scope) => {
         const el = scope?._nagiEl;
-        return !!el && el.nagiProxy !== scope && ownScopes.get(el) !== scope;
+        return !!el && stateOf(el).proxy !== scope && stateOf(el).own !== scope;
     };
 
     const atHost = (el, site, fn, stale = false) => {
@@ -152,11 +152,11 @@
 
     const hostLayer = (el, scope, site) => {
         const made = Object.create(null);
-        const gen = el.nagiGen;
+        const gen = stateOf(el).gen;
         return new Proxy(made, {
             has: (_, name) => hostHelpers.includes(name),
             get: (_, name) =>
-                hostHelpers.includes(name) ? (made[name] ||= (...args) => atHost(el, name === "$debounce" ? site : null, () => scope[name](...args), startsWork.test(name) && (el.nagiGen !== gen || staleScope(scope)))) : undefined,
+                hostHelpers.includes(name) ? (made[name] ||= (...args) => atHost(el, name === "$debounce" ? site : null, () => scope[name](...args), startsWork.test(name) && (stateOf(el).gen !== gen || staleScope(scope)))) : undefined,
             set: (_, name, value) => Reflect.set(scope, name, value),
         });
     };
@@ -180,7 +180,7 @@
 
     const kill = (run) => {
         run.gone = true;
-        run.owner?.nagiRuns.delete(run);
+        stateOf(run.owner).runs?.delete(run);
         unlink(run);
     };
 
@@ -190,7 +190,7 @@
     const runPlace = (run) => ["in", run.owner ?? "the page", run.label ?? "$watch"];
 
     const watch = (fn, el = currentEl, owner = el, attr, label) => {
-        if (owner?.nagiGone || currentStale) return Object.assign(() => {}, { gone: true, deps: new Set(), children: [] });
+        if (stateOf(owner).gone || currentStale) return Object.assign(() => {}, { gone: true, deps: new Set(), children: [] });
         const run = (cause) => {
             if (run.gone || run === currentBind) return;
             if (run.active) {
@@ -220,7 +220,7 @@
             }
         };
         Object.assign(run, { owner, attr, label, deps: new Set(), children: [] });
-        owner && (owner.nagiRuns ||= new Set()).add(run);
+        owner && (recordOf(owner).runs ||= new Set()).add(run);
         run.key = currentBind ? `${currentBind.key}.${currentBind.children.length}` : `run${++runCount}`;
         currentBind?.children.push(run);
         run();
@@ -258,13 +258,13 @@
             const reading = /^(GET|HEAD|OPTIONS)$/.test(method);
             const inQuery = /^(GET|HEAD|DELETE)$/.test(method);
             const dedupe = options.dedupe !== false;
-            const stale = !!el?.nagiGone || currentStale || staleScope(this);
-            const gen = el?.nagiGen;
+            const stale = cannotStart(el, this);
+            const gen = stateOf(el).gen;
             const report = (name, detail, cancelable = false) => {
                 const wasStale = currentStale;
                 currentStale = false;
                 try {
-                    return dispatch(!stale && el?.isConnected && el.nagiGen === gen ? el : document, name, { detail, cancelable });
+                    return dispatch(!stale && el?.isConnected && stateOf(el).gen === gen ? el : document, name, { detail, cancelable });
                 } finally {
                     currentStale = wasStale;
                 }
@@ -299,7 +299,7 @@
             if (!stale) {
                 this._nagiAbort = new AbortController();
                 if (reading) read = controller;
-                if (reading && el) el.nagiRead = controller;
+                if (reading && el) recordOf(el).read = controller;
             }
             const deduped = write && dedupe;
             if (deduped) writing.add(write);
@@ -352,7 +352,7 @@
                     clearTimeout(timer);
                     controllers.delete(controller);
                     if (read === controller) read = null;
-                    if (el?.nagiRead === controller) el.nagiRead = null;
+                    if (stateOf(el).read === controller) recordOf(el).read = null;
                     if (deduped) writing.delete(write);
                     if (!--pending) this.$fetching = false;
                     if (done) report("fetchdone", done);
@@ -373,8 +373,8 @@
             const { key: given, abortable = false } = typeof options === "object" && options ? options : { abortable: !!options };
             const el = hostOf(this);
             const signal = abortable && runWithEl(el, () => this._nagiAbort?.signal);
-            if (el?.nagiGone || currentStale || staleScope(this)) return;
-            const timers = ((el ?? document).nagiTimers ||= new Map());
+            if (cannotStart(el, this)) return;
+            const timers = (recordOf(el ?? document).timers ||= new Map());
             const site = currentBind?.key ?? currentSite ?? (currentHandler ? idOf(currentHandler) : "");
             const key = given !== undefined ? given : `\0${site}`;
             clearTimeout(timers.get(key));
@@ -384,7 +384,7 @@
             }, ms));
         },
         $persist(prop, key) {
-            if (hostOf(this)?.nagiGone || currentStale || staleScope(this)) return;
+            if (cannotStart(hostOf(this), this)) return;
             key = key || `_nagiProp-${prop}`;
             const warned = new Set();
             const warn = (doing, err) => {
@@ -508,28 +508,22 @@
     };
 
     const drop = (el) => {
-        [el, ...el.querySelectorAll("*")].forEach((node) => node.nagiBound && !node.nagiInitDue && dispatch(node, "destroy", { bubbles: false }));
+        [el, ...el.querySelectorAll("*")].forEach((node) => stateOf(node).bound && !stateOf(node).initDue && dispatch(node, "destroy", { bubbles: false }));
         [el, ...el.querySelectorAll("*")].forEach((node) => {
-            (node.nagiProxy ?? ownScopes.get(node))?._nagiStop();
-            node.nagiRead?.abort();
-            node.nagiRuns?.forEach(kill);
-            node.nagiCleanup?.forEach((clean) => clean());
-            node.nagiCleanup = null;
-            node.nagiTimers?.forEach(clearTimeout);
-            node.nagiTimers?.clear();
-            node.nagiBound = node.nagiField = node.nagiInitDue = false;
-            node.nagiGone = true;
-            node.nagiGen = (node.nagiGen ?? 0) + 1;
-            node.nagiProxy = node.nagiRaw = node.nagiFields = node.nagiClasses = null;
-            node.nagiBroken = false;
-            ownScopes.delete(node);
+            const record = stateOf(node);
+            (record.proxy ?? record.own)?._nagiStop();
+            record.read?.abort();
+            record.runs?.forEach(kill);
+            record.cleanup?.forEach((clean) => clean());
+            record.timers?.forEach(clearTimeout);
+            records.set(node, { gen: (record.gen ?? 0) + 1, gone: true, refScope: record.refScope });
         });
         [el, ...el.querySelectorAll("[n-ref]")].forEach((node) => {
-            const scopeEl = node.nagiRefScope;
-            const refs = scopeEl?.nagiRaw?.$refs;
+            const scopeEl = stateOf(node).refScope;
+            const refs = stateOf(scopeEl).raw?.$refs;
             const own = refsOwn.get(refs);
             const name = node.getAttribute("n-ref");
-            node.nagiRefScope = null;
+            stateOf(node).refScope = null;
             if (own && Object.hasOwn(own, name) && own[name] === node) delete refs[name];
         });
     };
@@ -587,7 +581,7 @@
     const readSettled = (el) => attributesToSettle.map((attr) => [attr, el.getAttribute(attr)]);
 
     const unbound = (el, value) => {
-        const bound = new Set([...(el.nagiClasses?.values() ?? [])].flatMap((names) => [...names]));
+        const bound = new Set([...(stateOf(el).classes?.values() ?? [])].flatMap((names) => [...names]));
         return value && (classesOf(value).filter((name) => name && !bound.has(name)).join(" ") || null);
     };
 
@@ -620,7 +614,7 @@
         requestAnimationFrame(() =>
             moving.forEach(([newEl, settled]) => {
                 putSettled(newEl, settled);
-                [...(newEl.nagiRuns ?? [])].filter((run) => rerunAtSettle.includes(run.attr)).forEach((run) => run());
+                [...(stateOf(newEl).runs ?? [])].filter((run) => rerunAtSettle.includes(run.attr)).forEach((run) => run());
             }),
         );
     };
@@ -722,32 +716,31 @@
         return proxy;
     };
 
-    const announceName = (scopeEl, key) => announcers.get(scopeEl.nagiProxy)(key);
+    const announceName = (scopeEl, key) => announcers.get(stateOf(scopeEl).proxy)(key);
 
     const giveName = (scopeEl, key, value) => {
-        define(scopeEl.nagiRaw, key, value);
+        define(stateOf(scopeEl).raw, key, value);
         announceName(scopeEl, key);
     };
 
     const makeScope = (dataEl) => {
-        if (dataEl.nagiProxy) return;
+        if (stateOf(dataEl).proxy) return;
         const attrs = [...dataEl.attributes];
         if (!dataEl.hasAttribute("n-scope")) {
             if (attrs.some(({ name }) => name.startsWith("n-let-"))) console.error("[Nagi] n-let-* needs n-scope on its element:", dataEl);
             return;
         }
 
-        const outer = closestScope(dataEl.parentElement)?.nagiProxy;
+        const outer = stateOf(closestScope(dataEl.parentElement)).proxy;
         const base = baseOf(dataEl, outer);
         if (base === failed) {
-            dataEl.nagiBroken = true;
+            recordOf(dataEl).broken = true;
             return;
         }
         const rawData = giveHelpers(base, dataEl, outer);
         const proxyData = reactive(rawData, outer);
 
-        dataEl.nagiProxy = proxyData;
-        dataEl.nagiRaw = rawData;
+        Object.assign(recordOf(dataEl), { proxy: proxyData, raw: rawData });
 
         attrs.forEach(({ name, value }) => {
             const key = name.match(/^n-let-(.+)$/)?.[1];
@@ -789,10 +782,10 @@
     };
 
     const fieldOf = (inputEl, scopeEl) => {
-        const { nagiProxy: proxyData, nagiRaw: rawData } = scopeEl;
+        const { proxy: proxyData, raw: rawData } = stateOf(scopeEl);
         const { name, type, form } = inputEl;
         const listed = type === "checkbox" && inputEl.hasAttribute("value");
-        const owned = (scopeEl.nagiFields ||= new Map());
+        const owned = (recordOf(scopeEl).fields ||= new Map());
         let group = owned.get(name);
         const fresh = !group;
         group?.members.forEach((el) => el.isConnected || group.members.delete(el));
@@ -818,8 +811,9 @@
             if (group.members.has(inputEl)) proxyData[name] = read();
         };
         const field = { inputEl, setVal };
-        inputEl.nagiFieldValue = () => (group.members.has(inputEl) ? read() : undefined);
-        inputEl.nagiReread = () => {
+        const record = recordOf(inputEl);
+        record.fieldValue = () => (group.members.has(inputEl) ? read() : undefined);
+        record.reread = () => {
             if (!group.members.has(inputEl)) return;
             const now = read();
             if (!sameValue(rawData[name], now)) proxyData[name] = now;
@@ -828,10 +822,10 @@
         inputEl.addEventListener("input", setVal);
         inputEl.addEventListener("change", setVal);
         formFields.add(field);
-        (inputEl.nagiCleanup ||= []).push(() => {
+        (record.cleanup ||= []).push(() => {
             inputEl.removeEventListener("input", setVal);
             inputEl.removeEventListener("change", setVal);
-            inputEl.nagiReread = inputEl.nagiFieldValue = null;
+            record.reread = record.fieldValue = null;
             group.members.delete(inputEl);
             formFields.delete(field);
         });
@@ -916,7 +910,7 @@
                 bindEl.classList.add(name);
             });
             added = mine;
-            (bindEl.nagiClasses ??= new Map()).set(write, mine);
+            (recordOf(bindEl).classes ??= new Map()).set(write, mine);
         };
         return write;
     };
@@ -941,18 +935,18 @@
 
         const listenOn = mods.includes("window") ? window : bindEl;
         listenOn.addEventListener(eventName, listener, { once: mods.includes("once") });
-        (bindEl.nagiCleanup ||= []).push(() => listenOn.removeEventListener(eventName, listener));
+        (recordOf(bindEl).cleanup ||= []).push(() => listenOn.removeEventListener(eventName, listener));
     };
 
     const bindProp = (bindEl, key, val, name) => {
         const [main, ...rest] = key.split(".");
         const writeOnly = writerOf(bindEl, main, rest.join("."));
-        const fieldOfBind = () => (bindEl.nagiReread ? bindEl : bindEl.closest("select"));
+        const fieldOfBind = () => (stateOf(bindEl).reread ? bindEl : bindEl.closest("select"));
         const write = (value, later) => {
             const field = fieldOfBind();
-            const before = field?.nagiFieldValue?.();
+            const before = stateOf(field).fieldValue?.();
             if (main === "value" && !rest.length && field === bindEl && sameValue(before, value)) return;
-            const reread = () => field && !sameValue(before, field.nagiFieldValue?.()) && field.nagiReread?.();
+            const reread = () => field && !sameValue(before, stateOf(field).fieldValue?.()) && stateOf(field).reread?.();
             if (!later) {
                 writeOnly(value);
                 return reread();
@@ -987,10 +981,10 @@
         );
 
     const makeScopes = (dataEl) => {
-        if (dataEl.nagiBroken || dataEl.hasAttribute("n-ignore")) return;
-        dataEl.nagiGone = false;
+        if (stateOf(dataEl).broken || dataEl.hasAttribute("n-ignore")) return;
+        recordOf(dataEl).gone = false;
         makeScope(dataEl);
-        if (dataEl.nagiBroken) return;
+        if (stateOf(dataEl).broken) return;
         for (const child of [...dataEl.children]) if (child.parentElement === dataEl) makeScopes(child);
     };
 
@@ -999,10 +993,10 @@
         const each = (selector) => roots.flatMap((root) => queryAttr(root, selector));
 
         each("[n-ref]").forEach((el) => {
-            const scopeEl = el.nagiProxy ? (closestScope(el.parentElement) ?? el) : closestScope(el);
+            const scopeEl = stateOf(el).proxy ? (closestScope(el.parentElement) ?? el) : closestScope(el);
             if (!scopeEl) return console.error("[Nagi] n-ref needs a scope:", el);
-            el.nagiRefScope = scopeEl;
-            scopeEl.nagiRaw.$refs[el.getAttribute("n-ref")] = el;
+            recordOf(el).refScope = scopeEl;
+            stateOf(scopeEl).raw.$refs[el.getAttribute("n-ref")] = el;
         });
 
         each("[n-form]").forEach((form) => closestScope(form) || console.error("[Nagi] n-form needs a scope:", form));
@@ -1010,20 +1004,20 @@
         const starts = [];
         each("[name]").filter(isField).forEach((inputEl) => {
             const scopeEl = formScope(inputEl);
-            if (inputEl.nagiField || !scopeEl || reserved(inputEl.name, inputEl)) return;
+            if (stateOf(inputEl).field || !scopeEl || reserved(inputEl.name, inputEl)) return;
             const start = fieldOf(inputEl, scopeEl);
-            inputEl.nagiField = !!start;
+            recordOf(inputEl).field = !!start;
             if (start) starts.push(start);
         });
         starts.forEach((start) => start());
 
         each("*").forEach((bindEl) => {
-            if (bindEl.nagiBound) return void (bindEl.nagiInitDue && heldInits.push(bindEl));
+            if (stateOf(bindEl).bound) return void (stateOf(bindEl).initDue && heldInits.push(bindEl));
             const entries = [...bindEl.attributes]
                 .map(({ name, value }) => [name, sourceOf(bindEl, name, value)])
                 .filter(([, source]) => source);
             if (!entries.length) return;
-            bindEl.nagiBound = true;
+            recordOf(bindEl).bound = true;
 
             const proxyData = getClosestProxy(bindEl);
             const props = entries.flatMap(([name, source]) => {
@@ -1031,7 +1025,7 @@
                 return made === failed ? [] : Object.entries(made).map(([key, val]) => [key, val, name]);
             });
 
-            bindEl.nagiInitDue = true;
+            recordOf(bindEl).initDue = true;
             for (const [key, val, name] of props) {
                 if (key.startsWith("@")) listen(bindEl, key.slice(1), val, proxyData, name);
                 else bindProp(bindEl, key, val, name);
@@ -1050,8 +1044,8 @@
         } finally {
             heldInits = null;
             held.forEach((el) => {
-                if (!el.nagiInitDue || !el.isConnected) return;
-                el.nagiInitDue = false;
+                if (!stateOf(el).initDue || !el.isConnected) return;
+                recordOf(el).initDue = false;
                 dispatch(el, "init", { bubbles: false });
             });
         }
@@ -1067,6 +1061,7 @@
             init(el);
         },
         destroy: (el) => void (isElement("destroy", el) && drop(el)),
+        scope: (el) => (isElement("scope", el) ? stateOf(closestScope(el)).proxy : undefined),
     });
 
     document.addEventListener("DOMContentLoaded", () => init(document.body));

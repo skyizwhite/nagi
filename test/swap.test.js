@@ -108,7 +108,7 @@ describe("inner swaps", () => {
         await swapOnce(page);
         await swapOnce(page);
         page.$("#target").dispatchEvent(new page.window.Event("ping"));
-        expect(page.$("#d").nagiProxy.hits).toBe(1);
+        expect(page.scope("#d").hits).toBe(1);
     });
 
     it("keeps the scope of the target of an inner swap, and binds the new children to it", async () => {
@@ -117,10 +117,10 @@ describe("inner swaps", () => {
             <div id="target" n-scope="{ n: 1 }"></div>`,
             { server: () => `<div id="target" n-swap="inner"><span id="s" n-bind-textcontent="n"></span></div>` },
         );
-        const scope = page.$("#target").nagiProxy;
+        const scope = page.scope("#target");
         scope.n = 5;
         await swapOnce(page);
-        expect(page.$("#target").nagiProxy).toBe(scope);
+        expect(page.scope("#target")).toBe(scope);
         expect(page.$("#s").textContent).toBe("5");
         scope.n = 6;
         expect(page.$("#s").textContent).toBe("6");
@@ -158,25 +158,25 @@ describe("cleanup", () => {
         );
         page.$("#b").click();
         await page.settle();
-        expect(page.$("#d").nagiProxy.gone).toEqual(["span"]);
+        expect(page.scope("#d").gone).toEqual(["span"]);
     });
 
     it("sends destroy to the target and what is in it on an outer swap", async () => {
         const page = await mountSwap(destroyed, `<div id="target"></div>`);
         await swapOnce(page);
-        expect(page.$("#d").nagiProxy.gone).toEqual(["target", "child"]);
+        expect(page.scope("#d").gone).toEqual(["target", "child"]);
     });
 
     it("sends destroy only to the children on an inner swap", async () => {
         const page = await mountSwap(destroyed, `<div id="target" n-swap="inner"></div>`);
         await swapOnce(page);
-        expect(page.$("#d").nagiProxy.gone).toEqual(["child"]);
+        expect(page.scope("#d").gone).toEqual(["child"]);
     });
 
     it.each(["before", "after", "prepend", "append"])("sends no destroy on a %s swap", async (strategy) => {
         const page = await mountSwap(destroyed, `<div id="target" n-swap="${strategy}"><b>new</b></div>`);
         await swapOnce(page);
-        expect(page.$("#d").nagiProxy.gone).toEqual([]);
+        expect(page.scope("#d").gone).toEqual([]);
     });
 
     it("stops the debounce of an element it removed", async () => {
@@ -191,7 +191,7 @@ describe("cleanup", () => {
         page.$("#b").click();
         await page.settle();
         await new Promise((resolve) => setTimeout(resolve, 50));
-        expect(page.$("#d").nagiProxy.got).toEqual([]);
+        expect(page.scope("#d").got).toEqual([]);
     });
 
     it("removes the window listeners of an element it removed", async () => {
@@ -208,7 +208,7 @@ describe("cleanup", () => {
             await page.settle();
         }
         page.window.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "a" }));
-        expect(page.$("#d").nagiProxy.hits).toBe(1);
+        expect(page.scope("#d").hits).toBe(1);
     });
 });
 

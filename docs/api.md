@@ -323,12 +323,13 @@ Requests are sent with `fetch`, which follows HTTP redirects by itself. Nagi see
 
 ## Changing the page from scripts
 
-Nagi sets up the page when it loads, and what responses bring in. When another script adds or removes elements, tell Nagi with the global `nagi`:
+Nagi sets up the page when it loads, and what responses bring in. When another script adds or removes elements, tell Nagi with the global `nagi`, and reach a scope from such a script with `nagi.scope`:
 
 | Function | Description |
 |---|---|
 | `nagi.init(el)` | Sets up `el` and what is inside it that is not set up yet, in the scopes around it. Call it on the outermost element added, once it is in the page; for an element not in the page, it logs an error and does nothing. Calling it again does nothing more |
 | `nagi.destroy(el)` | Tears down `el` and what is inside it as a swap would: sends `destroy` to the elements that got `init`, stops its bindings, listeners, timers and reads, and takes it out of `$refs`. Call it before or after removing `el` |
+| `nagi.scope(el)` | Gives the scope of `el`, the one `this` is in its expressions: that of the nearest element with `n-scope`, `el` included. Assigning its names updates the page as a handler would. `undefined` when there is none |
 
 ```js
 nagi.destroy(row);
@@ -337,4 +338,4 @@ row.remove();
 
 - An element whose `n-*` attributes change needs `nagi.destroy` and then `nagi.init`.
 - `nagi.init` called while Nagi sets up the element, as from its own `n-scope`, `n-let-*` or bindings, logs an error and does nothing. Init handlers run after the set-up, so they can call it.
-- Both log an error when given something that is not an element.
+- They log an error when given something that is not an element.

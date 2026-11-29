@@ -159,7 +159,7 @@ describe("what is sent", () => {
         form[Symbol.iterator] = function* () {
             yield* this.elements;
         };
-        form.nagiProxy.$post("/save", form);
+        page.window.nagi.scope(form).$post("/save", form);
         await page.settle();
         expect(page.requests[0].body).toEqual([["title", "Hi"], ["tag", "a"], ["tag", "b"]]);
     });
@@ -169,7 +169,7 @@ describe("what is sent", () => {
         const file = new page.window.File(["hello"], "a.txt", { type: "text/plain" });
         const data = new page.window.FormData();
         data.append("doc", file);
-        page.$("#f").nagiProxy.$post("/upload", data);
+        page.scope("#f").$post("/upload", data);
         await page.settle();
         const [[name, sent]] = page.requests[0].body;
         expect(name).toBe("doc");
@@ -196,7 +196,7 @@ describe("what is sent", () => {
         const window = page.window;
         const a = new window.File(["1"], "a.txt");
         const b = new window.File(["2"], "b.txt");
-        page.$("#d").nagiProxy.$post("/up", { title: "x", doc: a, docs: [b] });
+        page.scope("#d").$post("/up", { title: "x", doc: a, docs: [b] });
         await page.settle();
         expect(page.requests[0].body.map(([k, v]) => [k, typeof v === "string" ? v : v.name])).toEqual([
             ["title", "x"],
@@ -312,7 +312,7 @@ describe("what is sent", () => {
 
     it("warns about files given to a GET", async () => {
         const page = await mount(`<div id="d" n-scope></div>`, { server: () => "" });
-        page.$("#d").nagiProxy.$get("/x", { q: "a", doc: new page.window.File(["1"], "a.txt") });
+        page.scope("#d").$get("/x", { q: "a", doc: new page.window.File(["1"], "a.txt") });
         await page.settle();
         expect(page.requests[0].url).toBe("http://localhost/x?q=a");
         expect(page.warnings).toHaveLength(1);
@@ -723,7 +723,7 @@ describe("dedupe", () => {
         const page = await mount(`<div id="d" n-scope></div>`, {
             server: () => new Promise((resolve) => answers.push(resolve)),
         });
-        const scope = page.$("#d").nagiProxy;
+        const scope = page.scope("#d");
         scope.$post("/up", { doc: new page.window.File(["1"], "photo.jpg") });
         scope.$post("/up", { doc: new page.window.File(["2"], "photo.jpg") });
         expect(page.requests).toHaveLength(2);
@@ -1054,7 +1054,7 @@ describe("elements outside any scope", () => {
     it("send the events of a request made after an await to their element", async () => {
         const page = await mount(
             `<div n-scope="{ got: 0 }"><span id="s" n-bind-textcontent="got"></span></div>
-            <button id="b" n-on-click="await 0; $post('/x')" n-on-fetcherr="document.querySelector('[n-scope]').nagiProxy.got++"></button>`,
+            <button id="b" n-on-click="await 0; $post('/x')" n-on-fetcherr="nagi.scope(document.querySelector('[n-scope]')).got++"></button>`,
             { server: () => ({ status: 500 }) },
         );
         page.$("#b").click();
@@ -1135,6 +1135,6 @@ describe("after an await", () => {
         );
         page.$("#b").click();
         await page.settle();
-        expect(page.$("#d").nagiProxy._err).not.toBeNull();
+        expect(page.scope("#d")._err).not.toBeNull();
     });
 });

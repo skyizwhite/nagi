@@ -11,7 +11,7 @@ describe("n-ref", () => {
         const page = await mount(`
             <div id="d" n-scope="{}"><input n-ref="field" id="i"></div>
         `);
-        expect(page.$("#d").nagiProxy.$refs.field).toBe(page.$("#i"));
+        expect(page.scope("#d").$refs.field).toBe(page.$("#i"));
     });
 
     it("forgets the $refs of the children it removes", async () => {
@@ -23,7 +23,7 @@ describe("n-ref", () => {
             { server: () => `<div id="target" n-swap="inner"><button id="b2"></button></div>` },
         );
         await swapOnce(page);
-        expect(page.$("#target").nagiProxy.$refs.box).toBeUndefined();
+        expect(page.scope("#target").$refs.box).toBeUndefined();
     });
 
     it("keeps a ref the new children set under the same name", async () => {
@@ -35,7 +35,7 @@ describe("n-ref", () => {
             { server: () => `<div id="target" n-swap="inner"><input id="new" n-ref="box"></div>` },
         );
         await swapOnce(page);
-        expect(page.$("#target").nagiProxy.$refs.box).toBe(page.$("#new"));
+        expect(page.scope("#target").$refs.box).toBe(page.$("#new"));
     });
 
     it("logs an n-ref outside any scope", async () => {

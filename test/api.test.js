@@ -69,8 +69,25 @@ describe("misuse", () => {
         const page = await mount(`<div></div>`);
         const other = new page.window.DOMParser().parseFromString(`<div n-scope="{ n: 2 }"><b n-on-click="n++"></b></div>`, "text/html").body.firstElementChild;
         page.window.nagi.init(other);
-        expect(other.nagiProxy ?? null).toBe(null);
+        expect(page.window.nagi.scope(other) ?? null).toBe(null);
         expect(page.errors.map(([message]) => message)).toEqual(["[Nagi] nagi.init needs an element in the page:"]);
+    });
+});
+
+describe("nagi.scope", () => {
+    it("gives the scope of the nearest n-scope, and updates the page when its names are assigned", async () => {
+        const page = await mount(`<div id="d" n-scope="{ n: 1 }"><span id="s" n-bind-textcontent="n"></span></div><p id="p"></p>`);
+        const scope = page.window.nagi.scope(page.$("#s"));
+        expect(scope).toBe(page.window.nagi.scope(page.$("#d")));
+        scope.n = 2;
+        expect(page.$("#s").textContent).toBe("2");
+        expect(page.window.nagi.scope(page.$("#p"))).toBeUndefined();
+    });
+
+    it("logs an error for something that is not an element", async () => {
+        const page = await mount(`<div></div>`);
+        expect(page.window.nagi.scope(null)).toBeUndefined();
+        expect(page.errors.map(([message]) => message)).toEqual(["[Nagi] nagi.scope needs an element:"]);
     });
 });
 
@@ -144,7 +161,7 @@ describe("nagi.destroy", () => {
         page.window.nagi.destroy(d);
         page.window.nagi.init(d);
         expect(outer.runs).toBe(2);
-        d.nagiProxy.n = 2;
+        page.window.nagi.scope(d).n = 2;
         expect(outer.runs).toBe(3);
     });
 

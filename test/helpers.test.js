@@ -20,7 +20,7 @@ describe("$dispatch", () => {
         `);
         page.$("#b").click();
         await page.settle();
-        expect(page.$("#d").nagiProxy.got).toBe(1);
+        expect(page.scope("#d").got).toBe(1);
     });
 });
 
@@ -59,7 +59,7 @@ describe("$persist", () => {
         `);
         expect(page.window.localStorage["_nagiProp-n"]).toBe("1");
 
-        page.$("#d").nagiProxy.n = 5;
+        page.scope("#d").n = 5;
         expect(page.window.localStorage["_nagiProp-n"]).toBe("5");
     });
 
@@ -68,7 +68,7 @@ describe("$persist", () => {
             `<div id="d" n-scope="{ n: 1 }" n-on-init="$persist('n')"></div>`,
             { beforeInit: (window) => (window.localStorage["_nagiProp-n"] = "7") },
         );
-        expect(page.$("#d").nagiProxy.n).toBe(7);
+        expect(page.scope("#d").n).toBe(7);
     });
 
     it("$persist takes the storage key as its second argument", async () => {
@@ -76,12 +76,12 @@ describe("$persist", () => {
             `<div id="d" n-scope="{ n: 1 }" n-on-init="$persist('n', 'count')"></div>`,
             { beforeInit: (window) => (window.localStorage.count = "3") },
         );
-        expect(page.$("#d").nagiProxy.n).toBe(3);
+        expect(page.scope("#d").n).toBe(3);
     });
 
     it("$persist forgets a member that becomes undefined, and saves it again once it has a value", async () => {
         const page = await mount(`<div id="d" n-scope="{ n: 1 }" n-on-init="$persist('n')"></div>`);
-        const scope = page.$("#d").nagiProxy;
+        const scope = page.scope("#d");
         scope.n = undefined;
         expect(page.window.localStorage.getItem("_nagiProp-n")).toBe(null);
         scope.n = 4;
@@ -92,7 +92,7 @@ describe("$persist", () => {
         const page = await mount(`<div id="d" n-scope="{ n: 1 }" n-on-init="$persist('n')"></div>`, {
             beforeInit: (window) => window.localStorage.setItem("_nagiProp-n", "undefined"),
         });
-        expect(page.$("#d").nagiProxy.n).toBe(1);
+        expect(page.scope("#d").n).toBe(1);
         expect(page.errors).toEqual([]);
         expect(page.warnings.map(([message]) => message)).toEqual(["[Nagi] cannot read the stored value of"]);
         expect(page.window.localStorage.getItem("_nagiProp-n")).toBe("1");
@@ -108,7 +108,7 @@ describe("$persist", () => {
                     },
                 }),
         });
-        const scope = page.$("#d").nagiProxy;
+        const scope = page.scope("#d");
         scope.n = 2;
         scope.n = 3;
         expect(scope.n).toBe(3);
@@ -121,7 +121,7 @@ describe("$persist", () => {
 
     it("$persist forgets a member JSON cannot hold", async () => {
         const page = await mount(`<div id="d" n-scope="{ n: 1 }" n-on-init="$persist('n')"></div>`);
-        page.$("#d").nagiProxy.n = () => {};
+        page.scope("#d").n = () => {};
         expect(page.window.localStorage.getItem("_nagiProp-n")).toBe(null);
     });
 
@@ -144,7 +144,7 @@ describe("$persist", () => {
         });
         expect(items.get("_nagiProp-n")).toBe("1");
         full = true;
-        const scope = page.$("#d").nagiProxy;
+        const scope = page.scope("#d");
         scope.n = 2;
         scope.n = 3;
         expect(items.has("_nagiProp-n")).toBe(false);
@@ -155,7 +155,7 @@ describe("$persist", () => {
         const page = await mount(`<div id="d" n-scope="{ n: 1 }" n-on-init="$persist('n')"></div>`, {
             beforeInit: (window) => window.localStorage.setItem("_nagiProp-n", ""),
         });
-        expect(page.$("#d").nagiProxy.n).toBe(1);
+        expect(page.scope("#d").n).toBe(1);
         expect(page.warnings).toEqual([]);
     });
 });
