@@ -453,17 +453,10 @@
         return body;
     };
 
-    const timeOf = (value) => {
-        try {
-            return Date.prototype.getTime.call(value);
-        } catch {}
-    };
-
     const textOf = (item) => {
         if (typeof item === "symbol") return;
         if (item !== Object(item)) return String(item);
-        const time = timeOf(item);
-        if (time !== undefined) return isNaN(time) ? undefined : new Date(time).toISOString();
+        if (item instanceof Date) return isNaN(item) ? undefined : item.toISOString();
         try {
             const text = String(item);
             if (!text.startsWith("[object ")) return text;
@@ -471,15 +464,8 @@
     };
 
     const objectBody = (data) => {
-        const pairs = Object.keys(data ?? {}).flatMap((key) => {
-            let value;
-            try {
-                value = data[key];
-            } catch (err) {
-                console.warn("[Nagi] cannot send:", key, "\n", err);
-                return [];
-            }
-            return [value]
+        const pairs = Object.keys(data ?? {}).flatMap((key) =>
+            [data[key]]
                 .flat()
                 .flatMap((item) => (isListOf(item, "item") ? [...item] : [item]))
                 .flatMap((item) => {
@@ -489,8 +475,8 @@
                     if (text !== undefined) return [[key, text]];
                     console.warn("[Nagi] cannot send:", key, item);
                     return [];
-                });
-        });
+                }),
+        );
         const body = pairs.some(([, value]) => isBlob(value)) ? new FormData() : new URLSearchParams();
         pairs.forEach(([key, value]) => body.append(key, value));
         return body;

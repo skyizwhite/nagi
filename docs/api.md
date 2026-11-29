@@ -242,7 +242,7 @@ Once an element has been torn down (by a swap or `nagi.destroy`), `$watch`, `$pe
 
 A request sends only the data you pass:
 
-- **An object.** Its own enumerable names are sent, so getters on a class's prototype are not. Arrays repeat the key, files are sent as `FormData`, and a `Date` goes as its ISO text. `null`, `undefined` and functions are left out, so an empty number field is not sent. Left out with a warning are anything that does not turn into text, such as a nested object, and a value that throws when read, such as a getter that throws.
+- **An object.** Its own enumerable names are sent, so getters on a class's prototype are not. Arrays repeat the key, files are sent as `FormData`, and a `Date` goes as its ISO text. `null`, `undefined` and functions are left out, so an empty number field is not sent. Anything that does not turn into text, such as a nested object, is left out with a warning.
 - **The scope, as `this`.** It is sent as an object of the names defined on that scope itself: its own enumerable names, not those of outer scopes or prototypes, nor Nagi's.
 - **A form, an element inside one, or a submit event**, to send the form's fields.
 - **`FormData`, `URLSearchParams` or a query string.**

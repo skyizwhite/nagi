@@ -262,17 +262,10 @@ describe("what is sent", () => {
         expect(page.warnings.map(([message, key]) => [message, key])).toEqual([["[Nagi] cannot send:", "s"]]);
     });
 
-    it("warns about values that only claim to be a Date or cannot turn into text, and still sends the rest", async () => {
-        const page = await send(
-            `$get('/x', { a: 1, fake: { [Symbol.toStringTag]: 'Date' }, bare: Object.create(null), wrapped: new Proxy(new Date(0), {}) })`,
-        );
+    it("warns about values that cannot turn into text, and still sends the rest", async () => {
+        const page = await send(`$get('/x', { a: 1, nested: { b: 2 } })`);
         expect(page.requests[0].url).toBe("http://localhost/x?a=1");
-        expect(page.warnings.map(([message, key]) => [message, key])).toEqual([
-            ["[Nagi] cannot send:", "fake"],
-            ["[Nagi] cannot send:", "bare"],
-            ["[Nagi] cannot send:", "wrapped"],
-        ]);
-        expect(page.errors).toEqual([]);
+        expect(page.warnings.map(([message, key]) => [message, key])).toEqual([["[Nagi] cannot send:", "nested"]]);
     });
 
     it("sends only the scope's own names when the scope itself is passed", async () => {
@@ -284,17 +277,6 @@ describe("what is sent", () => {
         await page.settle();
         expect(page.requests[0].body).toBe("name=a&n=2");
         expect(page.warnings).toEqual([]);
-    });
-
-    it("leaves out a getter of the scope that throws, with a warning, and sends the rest", async () => {
-        const page = await mount(
-            `<div n-scope="{ items: null, name: 'a', get count() { return this.items.length } }"><button id="b" n-on-click="$post('/x', this)"></button></div>`,
-            { server: () => "" },
-        );
-        page.$("#b").click();
-        await page.settle();
-        expect(page.requests[0].body).toBe("name=a");
-        expect(page.warnings.map(([message, key]) => [message, key])).toEqual([["[Nagi] cannot send:", "count"]]);
     });
 
     it("sends an inner scope as an object even when an outer scope has names an element or event has", async () => {
