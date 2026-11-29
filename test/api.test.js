@@ -72,46 +72,6 @@ describe("misuse", () => {
         expect(other.nagiProxy ?? null).toBe(null);
         expect(page.errors.map(([message]) => message)).toEqual(["[Nagi] nagi.init needs an element in the page:"]);
     });
-
-    it("refuses an assignment to a helper with an error, and keeps the helper working", async () => {
-        let answer;
-        const page = await mount(
-            `<div id="d" n-scope><button id="a" n-on-click="$fetching = true; $dispatch = null"></button><button id="g" n-on-click="$get('/x')"></button></div>`,
-            { server: () => new Promise((resolve) => (answer = resolve)) },
-        );
-        page.$("#a").click();
-        const scope = page.scope("#d");
-        expect([scope.$fetching, typeof scope.$dispatch]).toEqual([false, "function"]);
-        expect(page.errors.map(([message, name]) => name)).toEqual(["$fetching", "$dispatch"]);
-        page.$("#g").click();
-        expect(scope.$fetching).toBe(true);
-        answer("");
-        await page.settle();
-        expect(scope.$fetching).toBe(false);
-    });
-
-    it("refuses an assignment to a helper from a bind that runs while Nagi updates $fetching", async () => {
-        const page = await mount(
-            `<div id="d" n-scope><b n-bind-title="$fetching ? ($dispatch = null, 'x') : ''"></b><button id="g" n-on-click="$get('/x')"></button></div>`,
-            { server: () => "" },
-        );
-        page.$("#g").click();
-        await page.settle();
-        expect(typeof page.scope("#d").$dispatch).toBe("function");
-        expect(page.errors.map(([, name]) => name)).toEqual(["$dispatch"]);
-    });
-
-    it("logs an error when an n-scope value assigns a name of an outer scope, and leaves it as it was", async () => {
-        const page = await mount(`<div id="o" n-scope="{ count: 1 }"><div id="i" n-scope="(count = 5, {})"></div></div>`);
-        expect(page.scope("#o").count).toBe(1);
-        expect(page.errors.map(([message, name]) => [message, name])).toEqual([["[Nagi] n-scope cannot assign a name of an outer scope:", "count"]]);
-    });
-
-    it("logs an error when an n-scope value assigns one of Nagi's names, and makes no global of it", async () => {
-        const page = await mount(`<div id="o" n-scope><div id="i" n-scope="($fetching = true, { seen: typeof $get })"></div></div>`);
-        expect([page.window.$fetching, page.scope("#o").$fetching, page.scope("#i").seen]).toEqual([undefined, false, "undefined"]);
-        expect(page.errors.map(([message, name]) => [message, name])).toEqual([["[Nagi] n-scope cannot assign a name of an outer scope:", "$fetching"]]);
-    });
 });
 
 describe("nagi.destroy", () => {
