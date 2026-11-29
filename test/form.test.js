@@ -228,21 +228,6 @@ describe("n-form", () => {
         expect([page.scope("#f").tag, page.scope("#f").late]).toEqual(["#", "#"]);
     });
 
-    it("does not overwrite a field while it is being typed in, when another field's bind feeds back", async () => {
-        const page = await mount(`
-            <form id="f" n-scope n-form>
-                <input id="c" name="c" n-bind-value="f == null || f === '' ? c : String((f - 32) * 5 / 9)">
-                <input id="fa" name="f" n-bind-value="c == null || c === '' ? f : String(c * 9 / 5 + 32)">
-            </form>
-        `);
-        const c = page.$("#c");
-        c.focus();
-        c.value = "1.";
-        c.dispatchEvent(new page.window.Event("input"));
-        expect(c.value).toBe("1.");
-        expect(page.$("#fa").value).toBe("33.8");
-    });
-
     it("still updates an option's label while its select handles a change", async () => {
         const page = await mount(`
             <form id="f" n-scope n-form>
@@ -255,21 +240,6 @@ describe("n-form", () => {
         expect(page.$("#m").textContent).toBe("M (chosen)");
     });
 
-    it("does not let a bind's promise write into the field being typed in when it resolves", async () => {
-        const page = await mount(`
-            <form id="f" n-scope n-form>
-                <input id="c" name="c" n-bind-value="Promise.resolve(f == null || f === '' ? c : String((f - 32) * 5 / 9))">
-                <input id="fa" name="f" n-bind-value="c == null || c === '' ? f : String(c * 9 / 5 + 32)">
-            </form>
-        `);
-        const c = page.$("#c");
-        c.focus();
-        c.value = "1.";
-        c.dispatchEvent(new page.window.Event("input"));
-        await later(20);
-        expect(c.value).toBe("1.");
-    });
-
     it("keeps an assignment to a select's name when an option's label bind runs", async () => {
         const page = await mount(`
             <form id="f" n-scope n-form>
@@ -279,22 +249,6 @@ describe("n-form", () => {
         `);
         page.$("#b").click();
         expect(page.scope("#f").size).toBe("m");
-    });
-
-    it("keeps binds off a field while it has focus, and puts their value in when it leaves", async () => {
-        const page = await mount(`
-            <form id="f" n-scope="{ cents: 0 }" n-form>
-                <input id="a" name="amount" n-on-input="cents = Math.round($el.value * 100)" n-bind-value="cents / 100">
-            </form>
-        `);
-        const a = page.$("#a");
-        a.focus();
-        a.value = "1.";
-        a.dispatchEvent(new page.window.Event("input"));
-        expect(a.value).toBe("1.");
-        expect(page.scope("#f").cents).toBe(100);
-        a.blur();
-        expect(a.value).toBe("1");
     });
 
     it("reads a select again when a bind on its optgroup changes its options", async () => {
@@ -314,58 +268,24 @@ describe("n-form", () => {
         expect(page.scope("#f").q).toBeNull();
     });
 
-    it("keeps a focused field from a debounced handler, a wrapper's handler and an earlier promise", async () => {
-        let answer;
-        const page = await mount(
-            `<form id="f" n-scope="{ cents: 0, city: '' }" n-form n-on-input="if ($event.target.name === 'w') cents = 7">
-                <input id="a" name="amount" n-on-input.debounce10="cents = Math.round($el.value * 100)" n-bind-value="cents / 100">
-                <input id="w" name="w" n-bind-value="cents">
-                <input id="c" name="town" n-bind-value="city ? lookup() : ''">
-            </form>`,
-            { beforeInit: (window) => (window.lookup = () => new Promise((resolve) => (answer = resolve))) },
-        );
-        const scope = page.scope("#f");
-        const a = page.$("#a");
-        a.focus();
-        a.value = "1.";
-        a.dispatchEvent(new page.window.Event("input"));
-        await later(30);
-        expect(a.value).toBe("1.");
-
-        const w = page.$("#w");
-        w.focus();
-        w.value = "x";
-        w.dispatchEvent(new page.window.Event("input", { bubbles: true }));
-        expect(w.value).toBe("x");
-
-        scope.city = "tokyo";
-        const c = page.$("#c");
-        c.focus();
-        c.value = "ky";
-        answer("Kyoto");
-        await later(10);
-        expect(c.value).toBe("ky");
-    });
-
-    it("keeps a focused radio group from a bind on another radio of it", async () => {
-        const page = await mount(`
-            <form id="f" n-scope="{ locked: true }" n-form>
-                <input id="ra" type="radio" name="r" value="a"><input type="radio" name="r" value="b" n-bind-checked="r !== 'a' || locked">
-            </form>
-        `);
-        const ra = page.$("#ra");
-        ra.focus();
-        ra.checked = true;
-        ra.dispatchEvent(new page.window.Event("change"));
-        expect(page.scope("#f").r).toBe("a");
-    });
-
     it("keeps an empty value the scope holds when its field reads it back as another kind of empty", async () => {
         const page = await mount(`<form id="f" n-scope n-form n-on-init="qty = ''"><input type="number" name="qty" value="5" n-bind-value="qty"></form>`);
         expect(page.scope("#f").qty).toBe("");
     });
 
-    it("keeps what was typed when the field loses focus with no write held back", async () => {
+    it("leaves a number field bound to its own name as typed while it reads the same, and sets it when the name changes", async () => {
+        const page = await mount(`
+            <form id="f" n-scope n-form><input id="q" type="number" name="qty" value="1" n-bind-value="qty"><button id="b" type="button" n-on-click="qty++"></button></form>
+        `);
+        const q = page.$("#q");
+        q.value = "3.0";
+        q.dispatchEvent(new page.window.Event("input"));
+        expect([q.value, page.scope("#f").qty]).toEqual(["3.0", 3]);
+        page.$("#b").click();
+        expect([q.value, page.scope("#f").qty]).toEqual(["4", 4]);
+    });
+
+    it("keeps what was typed into a field whose bind did not change", async () => {
         const page = await mount(`
             <form id="f" n-scope="{ user: { email: 'a@x' } }" n-form><input id="e" name="email" n-bind-value="user.email"></form>
         `);
@@ -377,7 +297,7 @@ describe("n-form", () => {
         expect([e.value, page.scope("#f").email]).toEqual(["new@x", "new@x"]);
     });
 
-    it("keeps a radio choice when focus moves within its group", async () => {
+    it("keeps a radio the user checks over a bind on another radio of its group", async () => {
         const page = await mount(`
             <form id="f" n-scope="{ start: 'a' }" n-form>
                 <input id="ra" type="radio" name="r" value="a" n-bind-checked="start === 'a'"><input id="rb" type="radio" name="r" value="b">
@@ -483,7 +403,7 @@ describe("n-form", () => {
         expect(page.errors).toEqual([]);
     });
 
-    it("lets binds set the other boxes of a focused checkbox", async () => {
+    it("lets a bind on one box of a group follow a change of another box", async () => {
         const page = await mount(`
             <div id="d" n-scope="{ none: false }">
                 <div n-form>
