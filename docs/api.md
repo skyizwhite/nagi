@@ -126,7 +126,7 @@ Runs statements when the event fires. The event is `e`, and the handler can `awa
 ```
 
 - The value is statements, not a function: `n-on-click="() => save()"` only makes a function, and Nagi warns about it. Write `n-on-click="save()"`.
-- After `.debounce<ms>` waits, or after an `await`, the event has already been delivered: `e.preventDefault()` and `e.stopPropagation()` have no effect,. Use `.prevent` and `.stop`, which act before the wait.
+- After `.debounce<ms>` waits, or after an `await`, the event has already been delivered: `e.preventDefault()` and `e.stopPropagation()` have no effect. Use `.prevent` and `.stop`, which act before the wait.
 
 ### `n-ref`
 
