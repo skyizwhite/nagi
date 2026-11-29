@@ -587,18 +587,15 @@ describe("n-form", () => {
         expect(page.errors).toEqual([]);
     });
 
-    it("keeps checkboxes of one name in two n-form containers apart, and lets binds set the other boxes of a focused one", async () => {
+    it("lets binds set the other boxes of a focused checkbox", async () => {
         const page = await mount(`
             <div id="d" n-scope="{ none: false }">
-                <div n-form><input type="checkbox" name="t" value="a" checked></div>
-                <div n-form><input type="checkbox" name="t" value="b"></div>
                 <div n-form>
                     <input id="vegan" type="checkbox" name="diet" value="vegan" checked n-bind-checked="!none">
                     <input id="none" type="checkbox" name="diet" value="none" n-on-change="none = $el.checked">
                 </div>
             </div>
         `);
-        expect(page.errors.map(([message]) => message)).toEqual(["[Nagi] another field of the scope has this name:"]);
         const box = page.$("#none");
         box.focus();
         box.checked = true;
@@ -632,7 +629,7 @@ describe("n-form", () => {
         page.$("#f").insertAdjacentHTML("beforeend", `<input type="checkbox" name="t" value="c" checked>`);
         const a = page.$("#a");
         a.dispatchEvent(new page.window.Event("change"));
-        expect(scope.t).toBe(true);
+        expect(scope.t).toEqual(["a"]);
     });
 
     it("counts a disabled checkbox in its group", async () => {
@@ -647,23 +644,24 @@ describe("n-form", () => {
             <form id="f" n-scope n-form>
                 <input type="hidden" name="ids" value="1"><input type="hidden" name="ids" value="2">
                 <input type="checkbox" name="mix" value="a"><input type="text" name="mix">
+                <input type="checkbox" name="part" value="a"><input type="checkbox" name="part">
             </form>
         `);
         const scope = page.$("#f").nagiProxy;
-        expect([scope.ids, scope.mix]).toEqual(["1", false]);
-        expect(page.errors).toHaveLength(2);
+        expect([scope.ids, scope.mix, scope.part]).toEqual(["1", [], []]);
+        expect(page.errors).toHaveLength(3);
     });
 
-    it("reads checkboxes that share a name as the list of the checked values, and a lone one as true or false", async () => {
+    it("reads checkboxes with a value as the list of the checked values, even a lone one, and one without as true or false", async () => {
         const page = await mount(`
             <form id="f" n-scope="{ pick: [] }" n-form>
                 <input id="a" type="checkbox" name="t" value="a" checked><input id="b" type="checkbox" name="t" value="b">
                 <input type="checkbox" name="c" value="z" n-bind-checked="pick.includes('z')"><input type="checkbox" name="c" value="y">
-                <input type="checkbox" name="agree">
+                <input type="checkbox" name="agree"><input type="checkbox" name="one" value="x" checked>
             </form>
         `);
         const scope = page.scope("#f");
-        expect([scope.t, scope.c, scope.agree]).toEqual([["a"], [], false]);
+        expect([scope.t, scope.c, scope.agree, scope.one]).toEqual([["a"], [], false, ["x"]]);
         const b = page.$("#b");
         b.checked = true;
         b.dispatchEvent(new page.window.Event("change"));
@@ -673,7 +671,7 @@ describe("n-form", () => {
         page.window.nagi.destroy(b);
         b.remove();
         await later(0);
-        expect(scope.t).toBe(true);
+        expect(scope.t).toEqual(["a"]);
     });
 
     it("lets a field a swap brings in take the name of the one it replaced", async () => {
@@ -717,11 +715,6 @@ describe("n-form", () => {
             { beforeInit: (window) => window.customElements.define("x-pick", class extends window.HTMLElement { value = "p"; }) },
         );
         expect(["total" in page.$("#f").nagiRaw, "pick" in page.$("#f").nagiRaw]).toEqual([false, false]);
-    });
-
-    it("reads a checkbox as a boolean, whether or not it has a value", async () => {
-        const page = await mount(`<form id="f" n-scope n-form><input type="checkbox" name="agree" value="yes"></form>`);
-        expect(page.$("#f").nagiProxy.agree).toBe(false);
     });
 
     it("reads a multiple select as the list of the selected values", async () => {

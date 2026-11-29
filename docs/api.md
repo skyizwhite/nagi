@@ -164,8 +164,8 @@ What each field gives:
 
 | Field | Value |
 |---|---|
-| Checkbox | `true` or `false` |
-| Checkboxes sharing a name | The list of the checked values |
+| Checkbox with no `value` | `true` or `false` |
+| Checkboxes with a `value` | The list of the checked values of the boxes with that name, even when there is one box |
 | Radio group | The checked value |
 | Number field | A number, `undefined` when empty |
 | Range field | A number |
@@ -173,11 +173,11 @@ What each field gives:
 | Multiple select | A list |
 | Other `input`, `select` and `textarea` | A string |
 
-- Give each checkbox of a group its own `value`. Disabled boxes count, though a form does not send them. A group becomes a list once it has a second box, so a pair that comes in two fragments of one response reads `true` or `false` until the second, and a group left with one box reads `true` or `false` again.
+- Give each checkbox of a group its own `value`. Disabled boxes count, though a form does not send them.
 - Values flow from the fields to the scope. Write the first value in the field's HTML. Assigning the name does not change the field.
 - A field whose value a binding sets, such as with `n-bind-value`, `n-bind-checked` or `n-bind-selected` on an option, is read again after each write, so its name follows, as in `<input name="slug" n-bind-value="slugify(title)">`. Bindings do not set the value of the field that has focus (for radios, its group), so a field being typed in is not written over; a value held back that way is set when the field loses focus. Two fields whose bindings compute each other, such as a unit converter, feed rounding back into the scope; write those with `n-on-input` instead.
 - With no `n-scope` on the element or around it, Nagi logs an error and ignores `n-form`.
-- The form owns the names of its fields. Don't also define them in `n-scope` or `n-let-*`, and give each field a name of its own within the scope, even across two forms in it; only radios of one group in one form, or checkboxes in one form and one `n-form` element, share a name. Nagi logs an error otherwise.
+- The form owns the names of its fields. Don't also define them in `n-scope` or `n-let-*`, and give each field a name of its own within the scope, even across two forms in it; only radios of one group, or checkboxes with a `value`, in one form share a name. Nagi logs an error otherwise.
 - When a swap takes the last field of a name out of its scope, its name becomes `undefined` once the whole response is in, unless a field anywhere in the response took it over or something has written the name since; init handlers of the response still see the old value. A field taken away with `nagi.destroy` after it is removed, or before the next `await` or the end of the task, is checked the same way then.
 - Resetting the form sets each name in turn, so a `$watch` that reads several of them runs once for each.
 - A name like `first-name` is not a valid variable name; read it as `this['first-name']`, or use names like `firstName`.
