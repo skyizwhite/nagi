@@ -128,7 +128,7 @@ describe("init and destroy", () => {
             </div>
         `);
         await page.settle();
-        expect(page.$("#d").nagiProxy.got).toEqual(["scope", "child"]);
+        expect(page.scope("#d").got).toEqual(["scope", "child"]);
     });
 
     it("sends init and destroy to an element with only n-on-* attributes", async () => {
@@ -141,7 +141,7 @@ describe("init and destroy", () => {
         );
         page.$("#b").click();
         await page.settle();
-        expect(page.$("#d").nagiProxy.log).toEqual(["init", "destroy"]);
+        expect(page.scope("#d").log).toEqual(["init", "destroy"]);
     });
 });
 
@@ -414,7 +414,7 @@ describe("debounce", () => {
         `);
         page.$("#b").click();
         await page.settle();
-        expect(page.$("#d").nagiProxy.ran).toBe(1);
+        expect(page.scope("#d").ran).toBe(1);
         expect(page.errors).toEqual([]);
     });
 
@@ -607,7 +607,6 @@ describe("helpers after an await", () => {
         page.scope("#outer").n = 1;
         expect(page.window.goneWatch).toBeUndefined();
         expect(page.window.goneTimer).toBeUndefined();
-        expect(x.querySelector("#b").nagiRead).toBeFalsy();
         answer("");
         await page.settle();
     });
@@ -637,9 +636,12 @@ describe("helpers after an await", () => {
         page.window.nagi.destroy(x);
         page.window.nagi.init(x);
         await later(20);
-        expect(x.nagiRead).toBeFalsy();
+        let done = 0;
+        page.document.addEventListener("fetchdone", () => done++);
+        page.window.nagi.destroy(x);
         answer("");
         await page.settle();
+        expect(done).toBe(1);
     });
 
     it("leaves the new listeners and the live reads of a scope to a stale request, and persists nothing for it", async () => {

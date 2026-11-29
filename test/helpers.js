@@ -136,9 +136,7 @@ export const mount = async (html, { server, beforeInit } = {}) => {
         requests,
         errors,
         warnings,
-        scope: (selector) => {
-            for (let el = $(selector); el; el = el.parentElement) if (el.nagiProxy) return el.nagiProxy;
-        },
+        scope: (selector) => window.nagi.scope($(selector)),
         settle: async (timeout = 1000) => {
             await settle(window, pending, timeout);
             if (unserved.length) {

@@ -42,7 +42,7 @@ describe("n-form", () => {
             { server: () => `<div id="target"><input name="extra" value="hi"></div>` },
         );
         await swapOnce(page);
-        expect([...page.$("#f").nagiProxy.seen]).toEqual([undefined, "hi"]);
+        expect([...page.scope("#f").seen]).toEqual([undefined, "hi"]);
     });
 
     it("shows an empty field a response brings in where an outer name was read before", async () => {
@@ -63,7 +63,7 @@ describe("n-form", () => {
 
     it("copies each named field into the scope, typed by input type", async () => {
         const page = await mount(form);
-        const scope = page.$("#f").nagiProxy;
+        const scope = page.scope("#f");
         expect(scope.text).toBe("hello");
         expect(scope.count).toBe(3);
         expect(scope.agree).toBe(true);
@@ -76,7 +76,7 @@ describe("n-form", () => {
         const input = page.$("[name=text]");
         input.value = "bye";
         input.dispatchEvent(new page.window.Event("input"));
-        expect(page.$("#f").nagiProxy.text).toBe("bye");
+        expect(page.scope("#f").text).toBe("bye");
     });
 
     it("keeps writing to the name a field had when it was set up", async () => {
@@ -84,8 +84,8 @@ describe("n-form", () => {
         const input = page.$("[name=b]");
         input.value = "z";
         input.dispatchEvent(new page.window.Event("input"));
-        expect(page.$("#f").nagiProxy.a).toBe("z");
-        expect("b" in page.$("#f").nagiRaw).toBe(false);
+        expect(page.scope("#f").a).toBe("z");
+        expect(Object.hasOwn(page.scope("#f"), "b")).toBe(false);
     });
 
     it("leaves the submit buttons alone, so a bind on $fetching disables them", async () => {
@@ -116,13 +116,13 @@ describe("n-form", () => {
 
     it("keeps the fields of an n-form inside a scope in that scope", async () => {
         const page = await mount(`<div id="d" n-scope><form n-form><input name="q" value="a"></form></div>`);
-        expect(page.$("#d").nagiProxy.q).toBe("a");
-        expect(page.$("form").nagiProxy).toBeUndefined();
+        expect(page.scope("#d").q).toBe("a");
+        expect(page.scope("form")).toBe(page.scope("#d"));
     });
 
     it("logs a field named like a helper, and keeps the helper", async () => {
         const page = await mount(`<form id="f" n-scope n-form><input name="$fetching" value="x"></form>`);
-        expect(page.$("#f").nagiProxy.$fetching).toBe(false);
+        expect(page.scope("#f").$fetching).toBe(false);
         expect(page.errors).toHaveLength(1);
     });
 
@@ -130,14 +130,14 @@ describe("n-form", () => {
         const page = await mount(`
             <form id="f" n-scope="{ email: 'a@b.c' }" n-let-q="'x'" n-form><input name="email" value="html"><input name="q" value="y"></form>
         `);
-        const scope = page.$("#f").nagiProxy;
+        const scope = page.scope("#f");
         expect([scope.email, scope.q]).toEqual(["a@b.c", "x"]);
         expect(page.errors).toHaveLength(2);
     });
 
     it("writes a scope value into a field only through n-bind-value", async () => {
         const page = await mount(`<form id="f" n-scope n-form><input name="q" value="a" n-bind-value="q"><input name="other" value="o"></form>`);
-        const scope = page.$("#f").nagiProxy;
+        const scope = page.scope("#f");
         scope.q = "b";
         scope.other = "x";
         expect(page.$("[name=q]").value).toBe("b");
@@ -151,12 +151,12 @@ describe("n-form", () => {
         input.dispatchEvent(new page.window.Event("input"));
         page.$("#f").reset();
         await later(10);
-        expect(page.$("#f").nagiProxy.q).toBe("x");
+        expect(page.scope("#f").q).toBe("x");
     });
 
     it("does not copy named buttons", async () => {
         const page = await mount(`<form id="f" n-scope n-form><button name="action" value="save"></button></form>`);
-        expect("action" in page.$("#f").nagiRaw).toBe(false);
+        expect(Object.hasOwn(page.scope("#f"), "action")).toBe(false);
     });
 
     it("follows a field whose value a bind sets from another field", async () => {
@@ -463,7 +463,7 @@ describe("n-form", () => {
                 <input type="checkbox" name="part" value="a"><input type="checkbox" name="part">
             </form>
         `);
-        const scope = page.$("#f").nagiProxy;
+        const scope = page.scope("#f");
         expect([scope.ids, scope.mix, scope.part]).toEqual(["1", [], []]);
         expect(page.errors).toHaveLength(3);
     });
@@ -497,7 +497,7 @@ describe("n-form", () => {
         );
         page.$("#b").click();
         await page.settle();
-        expect(page.$("#f").nagiProxy.q).toBe("new");
+        expect(page.scope("#f").q).toBe("new");
         expect(page.errors).toEqual([]);
     });
 
@@ -505,7 +505,7 @@ describe("n-form", () => {
         const page = await mount(`
             <form id="f" n-scope n-form><input type="submit" name="act" value="Save"><input type="submit" name="act" value="Delete"></form>
         `);
-        expect("act" in page.$("#f").nagiRaw).toBe(false);
+        expect(Object.hasOwn(page.scope("#f"), "act")).toBe(false);
         expect([...page.window.document.querySelectorAll("[name=act]")].map((el) => el.value)).toEqual(["Save", "Delete"]);
     });
 
@@ -519,10 +519,10 @@ describe("n-form", () => {
         );
         page.$("#b").click();
         await page.settle();
-        page.$("#f").nagiProxy.coupon = "gone";
+        page.scope("#f").coupon = "gone";
         page.$("#f").reset();
         await later(10);
-        expect(page.$("#f").nagiProxy.coupon).toBe("gone");
+        expect(page.scope("#f").coupon).toBe("gone");
     });
 
     it("reads only native fields, leaving outputs and custom elements to n-on-*", async () => {
@@ -530,25 +530,25 @@ describe("n-form", () => {
             `<form id="f" n-scope n-form><output name="total">3</output><x-pick name="pick"></x-pick></form>`,
             { beforeInit: (window) => window.customElements.define("x-pick", class extends window.HTMLElement { value = "p"; }) },
         );
-        expect(["total" in page.$("#f").nagiRaw, "pick" in page.$("#f").nagiRaw]).toEqual([false, false]);
+        expect([Object.hasOwn(page.scope("#f"), "total"), Object.hasOwn(page.scope("#f"), "pick")]).toEqual([false, false]);
     });
 
     it("reads a multiple select as the list of the selected values", async () => {
         const page = await mount(`
             <form id="f" n-scope n-form><select name="s" multiple><option selected>a</option><option selected>b</option><option>c</option></select></form>
         `);
-        expect([...page.$("#f").nagiProxy.s]).toEqual(["a", "b"]);
+        expect([...page.scope("#f").s]).toEqual(["a", "b"]);
     });
 
     it("logs a field named like a getter of the scope", async () => {
         const page = await mount(`<form id="f" n-scope="{ get total() { return 5 } }" n-form><input name="total" value="3"></form>`);
-        expect(page.$("#f").nagiProxy.total).toBe(5);
+        expect(page.scope("#f").total).toBe(5);
         expect(page.errors).toHaveLength(1);
     });
 
     it("leaves alone a named custom element that is not a field, such as an icon", async () => {
         const page = await mount(`<form id="f" n-scope="{ search: 'foo' }" n-form><sl-icon name="search"></sl-icon></form>`);
-        expect(page.$("#f").nagiProxy.search).toBe("foo");
+        expect(page.scope("#f").search).toBe("foo");
     });
 
     it("resets a radio group to its default whatever order the radios come in", async () => {
@@ -558,10 +558,10 @@ describe("n-form", () => {
         const [a, b] = page.window.document.querySelectorAll("[name=s]");
         a.checked = true;
         a.dispatchEvent(new page.window.Event("change"));
-        expect(page.$("#f").nagiProxy.s).toBe("a");
+        expect(page.scope("#f").s).toBe("a");
         page.$("#f").reset();
         await later(10);
-        expect([a.checked, b.checked, page.$("#f").nagiProxy.s]).toEqual([false, true, "b"]);
+        expect([a.checked, b.checked, page.scope("#f").s]).toEqual([false, true, "b"]);
     });
 
     it("reads an empty number field as undefined, so it can be cleared", async () => {
@@ -570,17 +570,17 @@ describe("n-form", () => {
         input.value = "";
         input.dispatchEvent(new page.window.Event("input"));
         expect(input.value).toBe("");
-        expect(page.$("#f").nagiProxy.n).toBeUndefined();
+        expect(page.scope("#f").n).toBeUndefined();
     });
 
     it("leaves ignored radios out of a radio group", async () => {
         const page = await mount(`
             <form id="f" n-scope n-form><input id="a" type="radio" name="s" value="a"><div n-ignore><input type="radio" name="s" value="z" checked></div></form>
         `);
-        expect(page.$("#f").nagiProxy.s).toBeUndefined();
+        expect(page.scope("#f").s).toBeUndefined();
         page.$("#a").checked = true;
         page.$("#a").dispatchEvent(new page.window.Event("change"));
-        expect(page.$("#f").nagiProxy.s).toBe("a");
+        expect(page.scope("#f").s).toBe("a");
     });
 
     it("logs radios of one name in different forms of a scope, and keeps the first form's", async () => {
@@ -590,7 +590,7 @@ describe("n-form", () => {
                 <form><input type="radio" name="s" value="b" checked></form>
             </div>
         `);
-        expect(page.$("#d").nagiProxy.s).toBe("a");
+        expect(page.scope("#d").s).toBe("a");
         expect(page.errors).toHaveLength(1);
     });
 
@@ -608,7 +608,7 @@ describe("n-form", () => {
     it("takes a field named like an Object.prototype member from the field", async () => {
         const page = await mount(`<form id="f" n-scope="{ a: 1 }" n-form><input name="constructor" value="x"></form>`);
         expect(page.$("[name=constructor]").value).toBe("x");
-        expect(page.$("#f").nagiProxy.constructor).toBe("x");
+        expect(page.scope("#f").constructor).toBe("x");
     });
 
     it("clears a radio group's name when a reset leaves none of it checked", async () => {
@@ -616,15 +616,15 @@ describe("n-form", () => {
         const a = page.$("#a");
         a.checked = true;
         a.dispatchEvent(new page.window.Event("change"));
-        expect(page.$("#f").nagiProxy.s).toBe("a");
+        expect(page.scope("#f").s).toBe("a");
         page.$("#f").reset();
         await later(10);
-        expect(page.$("#f").nagiProxy.s).toBeUndefined();
+        expect(page.scope("#f").s).toBeUndefined();
     });
 
     it("keeps what an init handler sets for a field's name", async () => {
         const page = await mount(`<form id="f" n-scope n-form n-on-init="q = 'preset'"><input name="q"></form>`);
-        expect(page.$("#f").nagiProxy.q).toBe("preset");
+        expect(page.scope("#f").q).toBe("preset");
     });
 
     it("leaves ignored radios out when a reset reads a radio group", async () => {
@@ -636,12 +636,12 @@ describe("n-form", () => {
         a.dispatchEvent(new page.window.Event("change"));
         page.$("#f").reset();
         await later(10);
-        expect(page.$("#f").nagiProxy.s).toBeUndefined();
+        expect(page.scope("#f").s).toBeUndefined();
     });
 
     it("keeps the type of a value an init handler set when a bind writes it into its field", async () => {
         const page = await mount(`<form id="f" n-scope n-form n-on-init="n = 5"><input name="n" n-bind-value="n"></form>`);
-        expect(page.$("#f").nagiProxy.n).toBe(5);
+        expect(page.scope("#f").n).toBe(5);
     });
 
     it("forgets a field another script removed, so its name can be taken again", async () => {
@@ -649,7 +649,7 @@ describe("n-form", () => {
         page.$("#a").remove();
         page.$("#b").checked = true;
         page.$("#b").dispatchEvent(new page.window.Event("change"));
-        expect(page.$("#f").nagiProxy.s).toBe("b");
+        expect(page.scope("#f").s).toBe("b");
     });
 
     it("follows the reset of the form a field names with form=, even after that form is swapped", async () => {
@@ -667,7 +667,7 @@ describe("n-form", () => {
         input.dispatchEvent(new page.window.Event("input"));
         page.$("#f").reset();
         await later(10);
-        expect(page.$("#d").nagiProxy.q).toBe("x");
+        expect(page.scope("#d").q).toBe("x");
     });
 
     it("stops reading a field that left the page once another field has taken its name", async () => {
@@ -682,7 +682,7 @@ describe("n-form", () => {
         page.$("#f").append(a);
         a.value = "3";
         a.dispatchEvent(new page.window.Event("input"));
-        expect(page.$("#f").nagiProxy.q).toBe("2");
+        expect(page.scope("#f").q).toBe("2");
     });
 
     it("keeps the checked radio's value when an unchecked one comes after it", async () => {
@@ -692,7 +692,7 @@ describe("n-form", () => {
                 <input type="radio" name="c" value="b">
             </form>
         `);
-        expect(page.$("#f").nagiProxy.c).toBe("a");
+        expect(page.scope("#f").c).toBe("a");
     });
 
     it("still defines the group's key", async () => {
@@ -713,8 +713,8 @@ describe("n-form", () => {
                 <form id="f" n-scope n-form><input name="name" value="typed"></form>
             </div>
         `);
-        expect(page.$("#outer").nagiProxy.name).toBe("Page title");
-        expect(page.$("#f").nagiProxy.name).toBe("typed");
+        expect(page.scope("#outer").name).toBe("Page title");
+        expect(page.scope("#f").name).toBe("typed");
     });
 
     it("wires the new fields of an n-form target", async () => {

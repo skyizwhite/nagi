@@ -89,7 +89,7 @@ describe("tracking", () => {
         const page = await mount(`
             <div id="d" n-scope="{}" n-on-init="$watch(() => 0)"></div>
         `);
-        const scope = page.$("#d").nagiProxy;
+        const scope = page.scope("#d");
         scope.color = undefined;
         expect("color" in scope).toBe(true);
     });
@@ -208,8 +208,8 @@ describe("watchers", () => {
         const page = await mount(`
             <div id="d" n-scope="{ n: 1, seen: [] }" n-on-init="$watch(() => seen.push(n))"></div>
         `);
-        page.$("#d").nagiProxy.n = 2;
-        expect(page.$("#d").nagiProxy.seen).toEqual([1, 2]);
+        page.scope("#d").n = 2;
+        expect(page.scope("#d").seen).toEqual([1, 2]);
     });
 
     it("replaces the watchers a bind made when it runs again", async () => {
@@ -230,7 +230,7 @@ describe("watchers", () => {
         const page = await mount(`
             <div id="d" n-scope="{ count: 0 }" n-on-init="$watch(() => count = count + 1)"></div>
         `);
-        const scope = page.$("#d").nagiProxy;
+        const scope = page.scope("#d");
         expect(scope.count).toBe(1);
         scope.count = 10;
         expect(scope.count).toBe(11);
@@ -349,7 +349,7 @@ describe("elements a swap removes", () => {
         page.$("#b").click();
         await page.settle();
 
-        const scope = page.$("#d").nagiProxy;
+        const scope = page.scope("#d");
         scope.ran.length = 0;
         scope.n = 2;
         expect(scope.ran).toEqual([]);
@@ -359,7 +359,7 @@ describe("elements a swap removes", () => {
         const page = await mount(`
             <div id="d" n-scope="{ n: 1 }"><span id="s" n-bind-textcontent="n"></span></div>
         `);
-        const scope = page.$("#d").nagiProxy;
+        const scope = page.scope("#d");
         const span = page.$("#s");
         span.remove();
         scope.n = 2;
@@ -381,7 +381,7 @@ describe("elements a swap removes", () => {
             page.$("#b").click();
             await page.settle();
         }
-        const scope = page.$("#d").nagiProxy;
+        const scope = page.scope("#d");
         scope.seen.length = 0;
         scope.n = 2;
         expect(scope.seen).toEqual([2]);
@@ -397,7 +397,7 @@ describe("elements a swap removes", () => {
         );
         page.$("#b").click();
         await page.settle();
-        page.$("#d").nagiProxy.n = 5;
+        page.scope("#d").n = 5;
         expect(page.window.localStorage["_nagiProp-n"]).toBe("1");
     });
 });

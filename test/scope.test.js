@@ -4,12 +4,12 @@ import { mount } from "./helpers.js";
 describe("n-scope", () => {
     it("makes a scope from an object literal", async () => {
         const page = await mount(`<div id="a" n-scope="{ n: 1 }"></div>`);
-        expect(page.$("#a").nagiProxy.n).toBe(1);
+        expect(page.scope("#a").n).toBe(1);
     });
 
     it("runs the expression with the scope element as $el", async () => {
         const page = await mount(`<div id="a" data-x="hi" n-scope="{ x: $el.dataset.x }"></div>`);
-        expect(page.$("#a").nagiProxy.x).toBe("hi");
+        expect(page.scope("#a").x).toBe("hi");
     });
 
     it("logs an invalid expression once and leaves the element and its contents alone", async () => {
@@ -17,8 +17,7 @@ describe("n-scope", () => {
             <div id="a" n-scope="{ n: }"><span id="s" n-bind-textcontent="missing"></span><button id="b" n-on-click="count = 1"></button></div>
         `);
         page.$("#b").click();
-        expect(page.$("#a").nagiProxy).toBeFalsy();
-        expect(page.$("#s").nagiBound).toBeFalsy();
+        expect(page.scope("#a")).toBeFalsy();
         expect(page.window.count).toBeUndefined();
         expect(page.errors).toHaveLength(1);
     });
@@ -49,13 +48,13 @@ describe("n-scope", () => {
             `<div id="a" n-scope="{ n: 1 }"></div><div id="b" n-scope="make($el)"></div>`,
             { beforeInit: (window) => (window.make = (el) => ({ id: el.id })) },
         );
-        expect(page.$("#a").nagiProxy.n).toBe(1);
-        expect(page.$("#b").nagiProxy.id).toBe("b");
+        expect(page.scope("#a").n).toBe(1);
+        expect(page.scope("#b").id).toBe("b");
     });
 
     it("makes an empty scope with no value", async () => {
         const page = await mount(`<div id="d" n-scope></div>`);
-        expect(typeof page.$("#d").nagiProxy.$get).toBe("function");
+        expect(typeof page.scope("#d").$get).toBe("function");
         expect(page.errors).toEqual([]);
     });
 
@@ -64,8 +63,8 @@ describe("n-scope", () => {
             <div id="a" n-scope="Promise.resolve({ n: 1 })"></div>
             <div id="b" n-scope="'ab'"></div>
         `);
-        expect(page.$("#a").nagiProxy).toBeFalsy();
-        expect(page.$("#b").nagiProxy).toBeFalsy();
+        expect(page.scope("#a")).toBeFalsy();
+        expect(page.scope("#b")).toBeFalsy();
         expect(page.errors).toHaveLength(2);
     });
 
@@ -74,7 +73,7 @@ describe("n-scope", () => {
             `<div id="a" n-scope="bad()"></div><div n-scope id="b" n-let-x="1"></div>`,
             { beforeInit: (window) => (window.bad = () => ({ get then() { throw new Error("no"); } })) },
         );
-        expect(page.$("#b").nagiProxy?.x).toBe(1);
+        expect(page.scope("#b")?.x).toBe(1);
         expect(page.errors.length).toBeGreaterThan(0);
     });
 });
@@ -94,7 +93,7 @@ describe("this and $el", () => {
 
     it("takes this as the scope in n-let-*", async () => {
         const page = await mount(`<div n-scope id="d" n-let-a="1" n-let-b="this.a + 1"></div>`);
-        expect(page.$("#d").nagiProxy.b).toBe(2);
+        expect(page.scope("#d").b).toBe(2);
     });
 
     it("keeps $el as the handler's element after an await", async () => {
@@ -168,8 +167,8 @@ describe("n-scope objects", () => {
             `<div id="a" n-scope="shared"></div><div id="b" n-scope="shared"></div>`,
             { beforeInit: (window) => (window.shared = { n: 1 }) },
         );
-        page.$("#a").nagiProxy.n = 2;
-        expect(page.$("#b").nagiProxy.n).toBe(1);
+        page.scope("#a").n = 2;
+        expect(page.scope("#b").n).toBe(1);
         expect(page.window.shared.n).toBe(1);
         expect(page.window.shared.$get).toBeUndefined();
     });
@@ -189,14 +188,14 @@ describe("n-scope objects", () => {
             `<div id="a" n-scope="new S()"></div><div n-scope id="b" n-let-x="1"></div>`,
             { beforeInit: (window) => (window.S = class { get $refs() { return {}; } }) },
         );
-        expect(page.$("#b").nagiProxy?.x).toBe(1);
+        expect(page.scope("#b")?.x).toBe(1);
     });
 
     it("takes an object made with Object.create of a plain object", async () => {
         const page = await mount(`
             <div id="d" n-scope="Object.create({ inc() { this.n++ } }, { n: { value: 0, enumerable: true, writable: true } })"></div>
         `);
-        const scope = page.$("#d").nagiProxy;
+        const scope = page.scope("#d");
         scope.inc();
         expect(scope.n).toBe(1);
         expect(page.errors).toEqual([]);
@@ -216,7 +215,7 @@ describe("data-* of the scope's element", () => {
 
     it("are read with $el.dataset", async () => {
         const page = await mount(`<div n-scope id="d" data-user-id="42" n-let-user="$el.dataset.userId"></div>`);
-        expect(page.$("#d").nagiProxy.user).toBe("42");
+        expect(page.scope("#d").user).toBe("42");
     });
 
     it("gathers $dataset from every ancestor, past the scope", async () => {
@@ -235,7 +234,7 @@ describe("n-let-*", () => {
         const page = await mount(`
             <div n-scope id="d" n-let-count="3" n-let-open="false" n-let-ids="[1, 2]" n-let-name="'Ann'"></div>
         `);
-        const scope = page.$("#d").nagiProxy;
+        const scope = page.scope("#d");
         expect(scope.count).toBe(3);
         expect(scope.open).toBe(false);
         expect([...scope.ids]).toEqual([1, 2]);
@@ -260,30 +259,30 @@ describe("n-let-*", () => {
                 <div id="d" n-let-b="2"><span id="s" n-bind-textcontent="n + (this.b ?? 0)"></span></div>
             </div>
         `);
-        expect(page.$("#d").nagiProxy).toBeUndefined();
-        expect(page.$("#outer").nagiProxy.b).toBeUndefined();
+        expect(page.scope("#d")).toBe(page.scope("#outer"));
+        expect(page.scope("#outer").b).toBeUndefined();
         expect(page.$("#s").textContent).toBe("1");
         expect(page.errors).toHaveLength(2);
     });
 
     it("runs with the scope's element as $el", async () => {
         const page = await mount(`<div n-scope id="d" n-let-x="$el.id"></div>`);
-        expect(page.$("#d").nagiProxy.x).toBe("d");
+        expect(page.scope("#d").x).toBe("d");
     });
 
     it("overrides n-scope of the same name", async () => {
         const page = await mount(`<div id="d" n-scope="{ v: 1 }" n-let-v="v + 1"></div>`);
-        expect(page.$("#d").nagiProxy.v).toBe(2);
+        expect(page.scope("#d").v).toBe(2);
     });
 
     it("keeps a name with a dash as written", async () => {
         const page = await mount(`<div n-scope id="d" n-let-is-open="true"></div>`);
-        expect(page.$("#d").nagiProxy["is-open"]).toBe(true);
+        expect(page.scope("#d")["is-open"]).toBe(true);
     });
 
     it("logs a value that does not make an expression, and keeps the value of the same name", async () => {
         const page = await mount(`<div id="d" n-scope="{ v: 2 }" n-let-v="(" n-let-ok="() => v"></div>`);
-        const scope = page.$("#d").nagiProxy;
+        const scope = page.scope("#d");
         expect(scope.v).toBe(2);
         expect(scope.ok()).toBe(2);
         expect(page.errors).toHaveLength(1);
@@ -297,7 +296,7 @@ describe("n-let-*", () => {
             </div>`,
             { server: () => `<div id="target"></div>` },
         );
-        const old = page.$("#target").nagiProxy;
+        const old = page.scope("#target");
         page.$("#b").click();
         await page.settle();
         old.n = 9;
@@ -309,7 +308,7 @@ describe("n-let-*", () => {
             `<div n-scope id="d" n-let-start="$persist('n')" n-let-n="1"></div>`,
             { beforeInit: (window) => (window.localStorage["_nagiProp-n"] = "5") },
         );
-        expect(page.$("#d").nagiProxy.n).toBe(1);
+        expect(page.scope("#d").n).toBe(1);
         expect(page.window.localStorage["_nagiProp-n"]).toBe("1");
     });
 
@@ -317,7 +316,7 @@ describe("n-let-*", () => {
         const page = await mount(
             `<div n-scope="{ get v() { return 1 } }" id="d" n-let-start="$watch(() => { window.seen = v })" n-let-v="2"></div>`,
         );
-        expect(page.$("#d").nagiProxy.v).toBe(2);
+        expect(page.scope("#d").v).toBe(2);
         expect(page.window.seen).toBe(2);
     });
 
@@ -333,7 +332,7 @@ describe("n-let-*", () => {
     it("defines a name for an n-let-* with no value", async () => {
         const page = await mount(`<div n-scope id="d" n-let-selected><button id="b" n-on-click="selected = 1"></button></div>`);
         page.$("#b").click();
-        expect(page.$("#d").nagiProxy.selected).toBe(1);
+        expect(page.scope("#d").selected).toBe(1);
         expect(page.window.selected).toBeUndefined();
         expect(page.errors).toEqual([]);
     });
@@ -342,15 +341,15 @@ describe("n-let-*", () => {
 describe("names kept for Nagi", () => {
     it("logs an n-let-* named like a helper, and keeps the helper", async () => {
         const page = await mount(`<div id="d" n-scope n-let-$get="() => 1" n-let-_nagifetching="true" n-let-__proto__="{}"></div>`);
-        const scope = page.$("#d").nagiProxy;
+        const scope = page.scope("#d");
         expect(typeof scope.$get).toBe("function");
         expect(page.errors).toHaveLength(3);
     });
 
     it("logs an n-scope key named like a helper, and leaves it out", async () => {
         const page = await mount(`<div id="d" n-scope="{ $x: 1, _nagiY: 2, n: 3 }"></div>`);
-        const raw = page.$("#d").nagiRaw;
-        expect(["$x" in raw, "_nagiY" in raw, raw.n]).toEqual([false, false, 3]);
+        const scope = page.scope("#d");
+        expect([Object.hasOwn(scope, "$x"), Object.hasOwn(scope, "_nagiY"), scope.n]).toEqual([false, false, 3]);
         expect(page.errors).toHaveLength(2);
     });
 
@@ -416,7 +415,7 @@ describe("outer scopes", () => {
 
     it("runs an inner bind again when the outer value changes", async () => {
         const page = await mount(html);
-        page.$("#outer").nagiProxy.count = 5;
+        page.scope("#outer").count = 5;
         expect(page.$("#count").textContent).toBe("5");
     });
 
@@ -424,10 +423,10 @@ describe("outer scopes", () => {
         const page = await mount(html);
         page.$("#inc").click();
         page.$("#rename").click();
-        expect(page.$("#outer").nagiProxy.count).toBe(2);
-        expect(page.$("#outer").nagiProxy.name).toBe("outer");
-        expect(page.$("#inner").nagiProxy.name).toBe("x");
-        expect(Object.hasOwn(page.$("#inner").nagiProxy, "count")).toBe(false);
+        expect(page.scope("#outer").count).toBe(2);
+        expect(page.scope("#outer").name).toBe("outer");
+        expect(page.scope("#inner").name).toBe("x");
+        expect(Object.hasOwn(page.scope("#inner"), "count")).toBe(false);
     });
 
     it("calls an outer method with what it reads and writes reaching the outer scope", async () => {
@@ -445,7 +444,7 @@ describe("outer scopes", () => {
 
     it("evaluates an inner n-let-* with the outer names", async () => {
         const page = await mount(`<div n-scope n-let-base="10"><div n-scope id="d" n-let-twice="base * 2"></div></div>`);
-        expect(page.$("#d").nagiProxy.twice).toBe(20);
+        expect(page.scope("#d").twice).toBe(20);
     });
 
     it("uses the innermost scope's helpers", async () => {
@@ -455,8 +454,8 @@ describe("outer scopes", () => {
             { server: () => new Promise((resolve) => (answer = resolve)) },
         );
         page.$("#b").click();
-        expect(page.$("#inner").nagiProxy.$fetching).toBe(true);
-        expect(page.$("#outer").nagiProxy.$fetching).toBe(false);
+        expect(page.scope("#inner").$fetching).toBe(true);
+        expect(page.scope("#outer").$fetching).toBe(false);
         answer("");
         await page.settle();
     });
@@ -471,7 +470,7 @@ describe("outer scopes", () => {
             { server: () => new Promise((resolve) => (answer = resolve)) },
         );
         page.$("#b").click();
-        const outer = page.$("#outer").nagiProxy;
+        const outer = page.scope("#outer");
         expect(outer.isOpen).toBe(true);
         expect(page.$("#s").hidden).toBe(false);
         expect(outer.$fetching).toBe(true);
@@ -481,7 +480,7 @@ describe("outer scopes", () => {
 
     it("gives the same function each time an outer method is read", async () => {
         const page = await mount(`<div n-scope="{ f() {} }"><div n-scope id="i" n-let-x="1"></div></div>`);
-        const inner = page.$("#i").nagiProxy;
+        const inner = page.scope("#i");
         expect(inner.f).toBe(inner.f);
     });
 
@@ -613,7 +612,7 @@ describe("finding scopes", () => {
                     }),
             },
         );
-        expect(page.$("#b").nagiProxy?.x).toBe(1);
+        expect(page.scope("#b")?.x).toBe(1);
     });
 
     it("makes the scopes between an element a factory moves later and where it lands", async () => {
@@ -653,11 +652,11 @@ describe("finding scopes", () => {
                     }),
             },
         );
-        const scope = page.$("#cart").nagiProxy;
+        const scope = page.scope("#cart");
         page.$("#b").click();
         page.$("#load").click();
         await page.settle();
-        expect(page.$("#cart").nagiProxy).toBe(scope);
+        expect(page.scope("#cart")).toBe(scope);
         page.$("#b").click();
         expect(scope.items).toBe(3);
         expect(page.$("#s").textContent).toBe("3");
