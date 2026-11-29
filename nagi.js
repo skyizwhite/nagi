@@ -232,77 +232,98 @@
         st.abort = new AbortController();
     };
 
+    const requestOf = (url, method, data, el) => {
+        const body = runWithEl(el, () => bodyOf(data));
+        const entries = [...body];
+        const fetchInit = { headers: { "n-request": true }, method };
+        if (/^(GET|HEAD|DELETE)$/.test(method)) {
+            if (entries.some(([, value]) => typeof value !== "string")) console.warn("[Nagi] files are not sent with", method, url);
+            url = withQuery(url, String(new URLSearchParams(entries.filter(([, value]) => typeof value === "string"))));
+        } else fetchInit.body = body;
+        const reading = /^(GET|HEAD|OPTIONS)$/.test(method);
+        const write = !reading && `${method} ${url} ${fetchInit.body ? new URLSearchParams(sentOf(entries)) : ""}`;
+        return { url, fetchInit, reading, write };
+    };
+
+    const readResponse = async (res, signal, report) => {
+        const redirect = res.headers.get("n-redirect");
+        if (redirect) {
+            res.body?.cancel();
+            if (!signal.aborted && report("fetchredirect", { url: redirect }, true)) location.assign(redirect);
+            return null;
+        }
+        const text = await readText(res.body);
+        return signal.aborted ? null : text;
+    };
+
+    const applyResponse = (res, text, url) => {
+        const swapped = res.ok || fragmentsOf(text).some((child) => child.id && document.getElementById(child.id));
+        const replace = res.headers.get("n-replace-url");
+        if (replace) {
+            try {
+                history.replaceState(history.state, "", replace);
+            } catch (err) {
+                console.warn("[Nagi] cannot replace the URL with", replace, err);
+            }
+        }
+        const applied = swapped ? swap(text) : 0;
+        if (!res.ok) throw Object.assign(new Error(`${res.status} ${res.statusText}`), { status: res.status, text, swapped });
+        return { url, status: res.status, swapped: applied > 0 };
+    };
+
+    const startRequest = (st, el, controller, made, deduped, stale) => {
+        if (!stale) {
+            stopScope(st);
+            if (made.reading) st.read = controller;
+            if (made.reading && el) recordOf(el).read = controller;
+        }
+        if (deduped) st.writing.add(deduped);
+        st.controllers.add(controller);
+        st.pending++;
+        setFetching(st, true);
+    };
+
+    const finishRequest = (st, el, controller, deduped) => {
+        st.controllers.delete(controller);
+        if (st.read === controller) st.read = null;
+        if (stateOf(el).read === controller) recordOf(el).read = null;
+        if (deduped) st.writing.delete(deduped);
+        if (!--st.pending) setFetching(st, false);
+    };
+
     const request = (scope, st, url, method, data, options) => {
         options ??= {};
         const el = hostOf(scope);
-        const controller = new AbortController();
-        const { signal } = controller;
-        method = (method || "GET").toUpperCase();
-        url = String(url);
-        const reading = /^(GET|HEAD|OPTIONS)$/.test(method);
-        const inQuery = /^(GET|HEAD|DELETE)$/.test(method);
-        const dedupe = options.dedupe !== false;
         const stale = cannotStart(scope);
         const gen = genOf(el);
         const report = (name, detail, cancelable = false) =>
             dispatch(!stale && el?.isConnected && genOf(el) === gen ? el : document, name, { detail, cancelable });
 
-        const body = runWithEl(el, () => bodyOf(data));
-        const entries = [...body];
-        const opts = { headers: { "n-request": true }, method, signal };
-        if (inQuery) {
-            if (entries.some(([, value]) => typeof value !== "string")) console.warn("[Nagi] files are not sent with", method, url);
-            url = withQuery(url, String(new URLSearchParams(entries.filter(([, value]) => typeof value === "string"))));
-        } else opts.body = body;
+        method = (method || "GET").toUpperCase();
+        const made = requestOf(String(url), method, data, el);
+        url = made.url;
+        const deduped = options.dedupe !== false && made.write;
+        if (deduped && st.writing.has(deduped)) return void report("fetchskip", { method, url });
 
-        const write = !reading && `${method} ${url} ${opts.body ? new URLSearchParams(sentOf(entries)) : ""}`;
-        if (dedupe && st.writing.has(write)) return void report("fetchskip", { method, url });
+        const controller = new AbortController();
+        const { signal } = controller;
+        startRequest(st, el, controller, made, deduped, stale);
 
-        if (!stale) {
-            stopScope(st);
-            if (reading) st.read = controller;
-            if (reading && el) recordOf(el).read = controller;
-        }
-        const deduped = write && dedupe;
-        if (deduped) st.writing.add(write);
-        st.controllers.add(controller);
         let timedOut = false;
-        let done = null;
         let received = false;
+        let done = null;
         const { timeout } = options;
         const timer = Number.isFinite(timeout) && timeout > 0 && setTimeout(() => {
             timedOut = true;
             controller.abort();
         }, Math.min(timeout, 2147483647));
-        st.pending++;
-        setFetching(st, true);
 
-        fetch(url, opts)
+        fetch(url, { ...made.fetchInit, signal })
             .then(async (res) => {
-                const redirect = res.headers.get("n-redirect");
-                if (redirect) {
-                    res.body?.cancel();
-                    if (!signal.aborted && report("fetchredirect", { url: redirect }, true)) location.assign(redirect);
-                    return;
-                }
-
-                const text = await readText(res.body);
-                if (signal.aborted) return;
+                const text = await readResponse(res, signal, report);
+                if (text === null) return;
                 received = true;
-
-                const swapped = res.ok || fragmentsOf(text).some((child) => child.id && document.getElementById(child.id));
-
-                const replace = res.headers.get("n-replace-url");
-                if (replace) {
-                    try {
-                        history.replaceState(history.state, "", replace);
-                    } catch (err) {
-                        console.warn("[Nagi] cannot replace the URL with", replace, err);
-                    }
-                }
-                const applied = swapped ? swap(text) : 0;
-                if (!res.ok) throw Object.assign(new Error(`${res.status} ${res.statusText}`), { status: res.status, text, swapped });
-                done = { url, status: res.status, swapped: applied > 0 };
+                done = applyResponse(res, text, url);
             })
             .catch((err) => {
                 if (timedOut) err = new DOMException("The request timed out.", "TimeoutError");
@@ -311,11 +332,7 @@
             })
             .finally(() => {
                 clearTimeout(timer);
-                st.controllers.delete(controller);
-                if (st.read === controller) st.read = null;
-                if (stateOf(el).read === controller) recordOf(el).read = null;
-                if (deduped) st.writing.delete(write);
-                if (!--st.pending) setFetching(st, false);
+                finishRequest(st, el, controller, deduped);
                 if (done) report("fetchdone", done);
             });
     };
