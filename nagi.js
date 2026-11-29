@@ -69,25 +69,26 @@
 
     const hostOf = (scope) => current.el ?? internalsOf(scope).el;
 
-    const holder = (flush) => {
-        let held = null;
-        return {
-            hold(fn) {
-                if (held) return fn();
-                const mine = (held = []);
-                try {
-                    return fn();
-                } finally {
-                    held = null;
-                    flush(mine);
-                }
-            },
-            add: (...items) => !!held && (held.push(...items), true),
-            some: (test) => !!held?.some(test),
-        };
-    };
+    let batch = null;
 
-    const refChanges = holder((runs) => new Set(runs).forEach((run) => run()));
+    const batched = (fn, roots = []) => {
+        if (batch) {
+            batch.roots.push(...roots);
+            return fn();
+        }
+        const mine = (batch = { runs: [], inits: [], roots: [...roots] });
+        try {
+            return fn();
+        } finally {
+            batch = null;
+            new Set(mine.runs).forEach((run) => run());
+            mine.inits.forEach((el) => {
+                if (!stateOf(el).initDue || !el.isConnected) return;
+                recordOf(el).initDue = false;
+                dispatch(el, "init", { bubbles: false });
+            });
+        }
+    };
 
     const tracker = () => {
         const deps = new Map();
@@ -99,7 +100,8 @@
         };
         const trigger = (keys, cause, holdable = false) => {
             const runs = new Set(keys.flatMap((key) => [...(deps.get(key) ?? [])]));
-            if (!(holdable && refChanges.add(...runs))) runs.forEach((run) => run(cause));
+            if (holdable && batch) batch.runs.push(...runs);
+            else runs.forEach((run) => run(cause));
         };
         return { track, trigger };
     };
@@ -507,15 +509,15 @@
     const initAll = (nodes) => initRoots(nodes.filter((node) => node.nodeType === 1));
 
     const swap = (text) => {
-        const moving = [];
+        const morphed = [];
         try {
-            return refChanges.hold(() => swapAll(text, moving));
+            return batched(() => swapAll(text, morphed));
         } finally {
-            settle(moving);
+            settle(putOld(morphed));
         }
     };
 
-    const swapAll = (text, moving) => {
+    const swapAll = (text, morphed) => {
         let applied = 0;
         for (const fragment of fragmentsOf(text)) {
             const strategy = fragment.getAttribute("n-swap") || "outer";
@@ -526,27 +528,24 @@
 
             const kids = [...fragment.childNodes];
 
-            const morphs = strategy === "outer" ? cssMorph([fragment], [target, ...target.querySelectorAll("[id]")])
-                : strategy === "inner" ? cssMorph(kids.filter((kid) => kid.nodeType === 1), [...target.querySelectorAll("[id]")])
+            const morphs = strategy === "outer" ? cssMorph([fragment], [target, ...target.querySelectorAll("[id]")], morphed)
+                : strategy === "inner" ? cssMorph(kids.filter((kid) => kid.nodeType === 1), [...target.querySelectorAll("[id]")], morphed)
                 : [];
 
             applied++;
-            inits.hold(() => {
-                if (strategy === "inner") {
-                    [...target.children].forEach(drop);
-                    target.replaceChildren(...kids);
-                    initAll([...target.childNodes]);
-                } else if (strategy === "outer") {
-                    drop(target);
-                    target.replaceWith(fragment);
-                    init(fragment);
-                } else {
-                    target[strategy](...kids);
-                    initAll(kids);
-                }
-            });
-
-            for (const morph of putOld(morphs)) moving.push(morph);
+            if (strategy === "inner") {
+                [...target.children].forEach(drop);
+                target.replaceChildren(...kids);
+                initAll([...target.childNodes]);
+            } else if (strategy === "outer") {
+                drop(target);
+                target.replaceWith(fragment);
+                init(fragment);
+            } else {
+                target[strategy](...kids);
+                initAll(kids);
+            }
+            morphed.push(...morphs);
         }
         return applied;
     };
@@ -564,19 +563,21 @@
     const putSettled = (el, values) =>
         values.forEach(([attr, value]) => (value != null ? el.setAttribute(attr, value) : el.removeAttribute(attr)));
 
-    const cssMorph = (roots, removed) => {
+    const cssMorph = (roots, removed, earlier) => {
         const byId = new Map();
         removed.forEach((el) => el.id && !byId.has(el.id) && byId.set(el.id, el));
+        const looks = new Map(earlier);
         return roots.flatMap((root) =>
             queryAttr(root, "[id]").flatMap((newEl) => {
                 const oldEl = byId.get(newEl.id);
-                return oldEl && oldEl.tagName === newEl.tagName ? [[newEl, readSettled(oldEl)]] : [];
+                return oldEl && oldEl.tagName === newEl.tagName ? [[newEl, looks.get(oldEl) ?? readSettled(oldEl)]] : [];
             }),
         );
     };
 
     const putOld = (morphs) =>
         morphs.flatMap(([newEl, oldValues]) => {
+            if (!newEl.isConnected) return [];
             const settled = readSettled(newEl);
             if (settled.every(([, value], i) => value === oldValues[i][1])) return [];
             putSettled(newEl, oldValues);
@@ -936,25 +937,7 @@
 
     const init = (baseEl) => initRoots([baseEl]);
 
-    const inits = holder((els) =>
-        els.forEach((el) => {
-            if (!stateOf(el).initDue || !el.isConnected) return;
-            recordOf(el).initDue = false;
-            dispatch(el, "init", { bubbles: false });
-        }),
-    );
-
-    const settingUp = holder(() => {});
-
-    const initRoots = (roots) =>
-        runWithEl(null, () =>
-            inits.hold(() =>
-                settingUp.hold(() => {
-                    settingUp.add(...roots);
-                    setUp(roots);
-                }),
-            ),
-        );
+    const initRoots = (roots) => runWithEl(null, () => batched(() => setUp(roots), roots));
 
     const makeScopes = (dataEl) => {
         if (stateOf(dataEl).broken || dataEl.hasAttribute("n-ignore")) return;
@@ -987,7 +970,7 @@
         starts.forEach((start) => start());
 
         each("*").forEach((bindEl) => {
-            if (stateOf(bindEl).bound) return void (stateOf(bindEl).initDue && inits.add(bindEl));
+            if (stateOf(bindEl).bound) return void (stateOf(bindEl).initDue && batch.inits.push(bindEl));
             const entries = [...bindEl.attributes].flatMap(({ name, value }) => {
                 const found = sourceOf(bindEl, name, value);
                 return found ? [{ ...found, name }] : [];
@@ -1006,7 +989,7 @@
                 if (listens) listen(bindEl, key, fn, proxyData, name);
                 else bindProp(bindEl, key, fn, name);
             }
-            inits.add(bindEl);
+            batch.inits.push(bindEl);
         });
     };
 
@@ -1016,7 +999,7 @@
         init: (el) => {
             if (!isElement("init", el)) return;
             if (el.getRootNode({ composed: true }) !== document) return console.error("[Nagi] nagi.init needs an element in the page:", el);
-            if (settingUp.some((root) => root.contains(el) || el.contains(root))) return console.error("[Nagi] nagi.init cannot run while Nagi sets up the element:", el);
+            if (batch?.roots.some((root) => root.contains(el) || el.contains(root))) return console.error("[Nagi] nagi.init cannot run while Nagi sets up the element:", el);
             init(el);
         },
         destroy: (el) => void (isElement("destroy", el) && drop(el)),

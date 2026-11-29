@@ -303,7 +303,7 @@ Requests are sent with `fetch`, which follows HTTP redirects by itself. Nagi see
 
 | Event | When |
 |---|---|
-| `init` | An element with `n-on-*`, or with an `n-bind-*` whose property Nagi accepts, is set up. It fires once everything set up with it (on load, by one fragment of a response, or by `nagi.init`) is bound, in the order Nagi found the elements, so a handler can reach the elements inside |
+| `init` | An element with `n-on-*`, or with an `n-bind-*` whose property Nagi accepts, is set up. It fires once everything set up with it (on load, by a whole response, or by `nagi.init`) is bound and `$refs` are up to date, in the order Nagi found the elements, so a handler can reach the elements inside and the rest of the response |
 | `destroy` | An element that got `init` is about to be removed by a swap, or is passed to `nagi.destroy` |
 | `fetcherr` | A request fails or times out, or its response is not 2xx and has no `n-redirect`. `e.detail` has `url`, `status`, `text`, `err` and `swapped` |
 | `fetchskip` | A write is skipped because the same one is in flight. `e.detail` has `method` and `url` |
