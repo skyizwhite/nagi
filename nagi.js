@@ -70,7 +70,7 @@
     let heldRefs = null;
 
     const refsOf = (outer) => {
-        const own = {};
+        const own = Object.create(outer?.$refs ?? Object.prototype);
         const deps = new Map();
         const track = (name) => {
             if (!currentBind) return;
@@ -92,20 +92,16 @@
             changed(had ? [name] : [name, refKeys]);
             return true;
         };
-        const outerRefs = () => outer?.$refs;
         const refs = new Proxy(own, {
             get: (target, name) => {
                 track(name);
-                if (Object.hasOwn(target, name)) return target[name];
-                if (outer && name in outerRefs()) return outerRefs()[name];
                 return Reflect.get(target, name);
             },
             has: (target, name) => {
                 track(name);
-                return Object.hasOwn(target, name) || (!!outer && name in outerRefs()) || Reflect.has(target, name);
+                return Reflect.has(target, name);
             },
             set: (target, name, value) => put(target, name, value),
-            defineProperty: (target, name, descriptor) => ("value" in descriptor ? put(target, name, descriptor.value) : false),
             deleteProperty: (target, name) => {
                 if (!Object.hasOwn(target, name)) return true;
                 delete target[name];
@@ -114,12 +110,7 @@
             },
             ownKeys: (target) => {
                 track(refKeys);
-                return [...new Set([...Reflect.ownKeys(target), ...(outer ? Reflect.ownKeys(outerRefs()) : [])])];
-            },
-            getOwnPropertyDescriptor: (target, name) => {
-                track(name);
-                if (Object.hasOwn(target, name) || !outer || !(name in outerRefs())) return Reflect.getOwnPropertyDescriptor(target, name);
-                return { value: outerRefs()[name], writable: true, enumerable: true, configurable: true };
+                return Reflect.ownKeys(target);
             },
         });
         refsOwn.set(refs, own);
@@ -537,14 +528,10 @@
         [el, ...el.querySelectorAll("[n-ref]")].forEach((node) => {
             const scopeEl = node.nagiRefScope;
             const refs = scopeEl?.nagiRaw?.$refs;
+            const own = refsOwn.get(refs);
             const name = node.getAttribute("n-ref");
             node.nagiRefScope = null;
-            if (!refs || refsOwn.get(refs)?.[name] !== node) return;
-            const other = queryAttr(scopeEl, "[n-ref]").findLast(
-                (n) => n.nagiRefScope === scopeEl && n.getAttribute("n-ref") === name && !el.contains(n),
-            );
-            if (other) refs[name] = other;
-            else delete refs[name];
+            if (own && Object.hasOwn(own, name) && own[name] === node) delete refs[name];
         });
     };
 
@@ -1150,12 +1137,8 @@
             if (el.nagiGone) return;
             const scopeEl = el.nagiProxy ? (closestScope(el.parentElement) ?? el) : closestScope(el);
             if (!scopeEl) return console.error("[Nagi] n-ref needs a scope:", el);
-            const refs = scopeEl.nagiRaw.$refs;
-            const name = el.getAttribute("n-ref");
-            const held = refsOwn.get(refs)?.[name];
             el.nagiRefScope = scopeEl;
-            const later = held && held !== el && held.isConnected && held.nagiRefScope === scopeEl && el.compareDocumentPosition(held) & Node.DOCUMENT_POSITION_FOLLOWING;
-            if (!later) refs[name] = el;
+            scopeEl.nagiRaw.$refs[el.getAttribute("n-ref")] = el;
         });
 
         each("[n-form]").forEach((form) => form.nagiGone || closestScope(form) || console.error("[Nagi] n-form needs a scope:", form));
