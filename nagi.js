@@ -547,51 +547,36 @@
 
     const swapAll = (text, moving) => {
         let applied = 0;
-        const refused = (refusedFields = []);
-        const checks = (fieldChecks = []);
-        const safely = (fn) => {
-            try {
-                fn();
-            } catch (err) {
-                console.error("[Nagi] failed to run:", fn, "\n", err);
-            }
-        };
-        try {
-            for (const fragment of fragmentsOf(text)) {
-                const strategy = fragment.getAttribute("n-swap") || "outer";
-                const target = fragment.id && document.getElementById(fragment.id);
-                if (!fragment.id) { console.warn("[Nagi] a fragment of the response has no id:", fragment); continue; }
-                if (!target) { console.warn(`[Nagi] no element on the page for #${fragment.id}:`, fragment); continue; }
-                if (!/^(inner|outer|before|after|prepend|append)$/.test(strategy)) { console.error("[Nagi] invalid n-swap:", strategy, fragment); continue; }
+        for (const fragment of fragmentsOf(text)) {
+            const strategy = fragment.getAttribute("n-swap") || "outer";
+            const target = fragment.id && document.getElementById(fragment.id);
+            if (!fragment.id) { console.warn("[Nagi] a fragment of the response has no id:", fragment); continue; }
+            if (!target) { console.warn(`[Nagi] no element on the page for #${fragment.id}:`, fragment); continue; }
+            if (!/^(inner|outer|before|after|prepend|append)$/.test(strategy)) { console.error("[Nagi] invalid n-swap:", strategy, fragment); continue; }
 
-                const kids = [...fragment.childNodes];
+            const kids = [...fragment.childNodes];
 
-                const morphs = strategy === "outer" ? cssMorph([fragment], [target, ...target.querySelectorAll("[id]")])
-                    : strategy === "inner" ? cssMorph(kids.filter((kid) => kid.nodeType === 1), [...target.querySelectorAll("[id]")])
-                    : [];
+            const morphs = strategy === "outer" ? cssMorph([fragment], [target, ...target.querySelectorAll("[id]")])
+                : strategy === "inner" ? cssMorph(kids.filter((kid) => kid.nodeType === 1), [...target.querySelectorAll("[id]")])
+                : [];
 
-                applied++;
-                holdInits(() => {
-                    if (strategy === "inner") {
-                        [...target.children].forEach(drop);
-                        target.replaceChildren(...kids);
-                        initAll([...target.childNodes]);
-                    } else if (strategy === "outer") {
-                        drop(target);
-                        target.replaceWith(fragment);
-                        init(fragment);
-                    } else {
-                        target[strategy](...kids);
-                        initAll(kids);
-                    }
-                });
+            applied++;
+            holdInits(() => {
+                if (strategy === "inner") {
+                    [...target.children].forEach(drop);
+                    target.replaceChildren(...kids);
+                    initAll([...target.childNodes]);
+                } else if (strategy === "outer") {
+                    drop(target);
+                    target.replaceWith(fragment);
+                    init(fragment);
+                } else {
+                    target[strategy](...kids);
+                    initAll(kids);
+                }
+            });
 
-                for (const morph of putOld(morphs)) moving.push(morph);
-            }
-        } finally {
-            refusedFields = fieldChecks = null;
-            refused.forEach((field) => safely(() => field.isConnected && !field.nagiField && init(field)));
-            checks.forEach(safely);
+            for (const morph of putOld(morphs)) moving.push(morph);
         }
         return applied;
     };
@@ -829,7 +814,7 @@
         const fresh = !group;
         group?.members.forEach((el) => el.isConnected || group.members.delete(el));
         if (group?.members.size && !((type === "radio" || (listed && group.listed)) && group.type === type && group.form === form))
-            return void (refusedFields ? refusedFields.push(inputEl) : console.error("[Nagi] another field of the scope has this name:", name, inputEl));
+            return void console.error("[Nagi] another field of the scope has this name:", name, inputEl);
         if (!group) {
             if (hasName(rawData, name)) return void console.error("[Nagi] this field's name is already a name of the scope:", name, inputEl);
             define(rawData, name, undefined);
@@ -866,15 +851,6 @@
             inputEl.nagiReread = inputEl.nagiFieldValue = null;
             group.members.delete(inputEl);
             formFields.delete(field);
-            const left = rawData[name];
-            const check = () => {
-                if (scopeEl.nagiFields?.get(name) !== group || scopeEl.contains(inputEl) || !Object.is(rawData[name], left)) return;
-                group.members.forEach((el) => (el.isConnected && scopeEl.contains(el)) || group.members.delete(el));
-                const [rest] = group.members;
-                proxyData[name] = rest ? rest.nagiFieldValue?.() : undefined;
-            };
-            if (fieldChecks) fieldChecks.push(check);
-            else queueMicrotask(check);
         });
         return () => {
             setVal();
@@ -1086,8 +1062,6 @@
     };
 
     let heldInits = null;
-    let fieldChecks = null;
-    let refusedFields = null;
 
     const holdInits = (fn) => {
         if (heldInits) return fn();
