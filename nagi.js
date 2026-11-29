@@ -59,7 +59,6 @@
     };
 
     const hostOf = (scope) => currentEl ?? scope._nagiEl;
-    const nativeCode = /^function[^{]*\{\s*\[native code\]\s*\}$/;
 
     const giveHelpers = (raw, el, outer) => {
         Object.entries({ ...helpers(), _nagiEl: el, $refs: refsOf(outer) }).forEach(([key, value]) => define(raw, key, value, false));
@@ -386,8 +385,7 @@
             if (el?.nagiGone || currentStale || staleScope(this)) return;
             const timers = ((el ?? document).nagiTimers ||= new Map());
             const site = currentBind?.key ?? currentSite ?? (currentHandler ? idOf(currentHandler) : "");
-            const code = fn.nagiSource ?? String(fn);
-            const key = given !== undefined ? given : `\0${site} ${nativeCode.test(code) ? "native" : code}`;
+            const key = given !== undefined ? given : `\0${site}`;
             clearTimeout(timers.get(key));
             timers.set(key, setTimeout(() => {
                 timers.delete(key);
@@ -718,11 +716,7 @@
     const boundTo = (outer, fn) => {
         const fns = boundFns.get(outer) ?? boundFns.set(outer, new WeakMap()).get(outer);
         if (!fns.has(fn))
-            fns.set(fn, new Proxy(fn, {
-                apply: (target, _, args) => Reflect.apply(target, outer, args),
-                get: (target, key, receiver) =>
-                    key === "nagiSource" ? (target.nagiSource ?? Function.prototype.toString.call(target)) : Reflect.get(target, key, receiver),
-            }));
+            fns.set(fn, new Proxy(fn, { apply: (target, _, args) => Reflect.apply(target, outer, args) }));
         return fns.get(fn);
     };
 
