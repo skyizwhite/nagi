@@ -30,7 +30,7 @@ Rules that apply to all of them:
 - Declare the names you assign, in `n-scope` or `n-let-*`. Assigning an undeclared name makes a global variable.
 - Changes are tracked when a name is assigned: write `items = [...items, x]`, not `items.push(x)`, and `user = { ...user, name }`, not `user.name = name`.
 - An assignment takes effect at once: every binding that reads the name runs again before the next statement, so `open = true; $refs.input.focus()` works. A binding that reads two names runs after each of their assignments, so assign values that must agree as one object (`filter = { page: 1, q }`).
-- A binding or `$watch` that keeps setting itself off is stopped after 100 runs in a row, with an error. Assign in a handler instead.
+- A binding or `$watch` that keeps setting itself off without waiting is stopped after 100 runs in a row, with an error. Assign in a handler instead.
 
 **Security.** Nagi runs the values as code with `new Function`:
 
@@ -82,7 +82,7 @@ Sets a property of the element to an expression, and keeps it up to date.
 - A promise sets the property when it resolves. When the binding runs again before it resolves, the older result is dropped.
 - HTML put in with `n-bind-innerhtml` is not set up: its `n-*` attributes do nothing. Bring HTML from the server in with a [response](#responses) instead.
 
-An async binding (one that gives a promise, such as `load(id)` with an async `load`) follows only the names it reads before its first `await`. In the async function it calls, read the names first, as in `const { id, lang } = this; const data = await load(id)`.
+An async binding (one that gives a promise, such as `load(id)` with an async `load`) follows only the names it reads before its first `await`. In the async function it calls, read the names first, as in `const { id, lang } = this; const data = await load(id)`. Don't assign, after an `await`, a name read before it, as `items = [...items, ...await load(page)]` does: each write runs it again, with no end. Assign such a name from the `n-on-*` handler that loads it.
 
 Attributes with no writable property, such as most SVG attributes (`d`, `viewBox`, `href` of `<use>`), cannot be bound. Set them from a `$watch` made in `n-on-init`, which stops when the element is torn down:
 
@@ -126,7 +126,7 @@ Runs statements when the event fires. The event is `e`, and the handler can `awa
 ```
 
 - The value is statements, not a function: `n-on-click="() => save()"` only makes a function, and Nagi warns about it. Write `n-on-click="save()"`.
-- After `.debounce<ms>` waits, or after an `await`, the event has already been delivered: `e.preventDefault()` and `e.stopPropagation()` have no effect, and `e.currentTarget` is `null`. Use `.prevent` and `.stop`, which act before the wait, and `$el` for the element.
+- After `.debounce<ms>` waits, or after an `await`, the event has already been delivered: `e.preventDefault()` and `e.stopPropagation()` have no effect,. Use `.prevent` and `.stop`, which act before the wait.
 
 ### `n-ref`
 
@@ -218,7 +218,7 @@ Every scope has these names. They are not sent with the scope. Names that start 
 | `$debounce(fn, ms, options)` | Runs `fn` once calls have stopped for `ms` |
 | `$persist(name, key)` | Keeps a name of the scope in `localStorage` |
 
-**`$watch(fn)`.** The watch belongs to the element it is made from and stops when that element is torn down. An async `fn` follows only the names it reads before its first `await`, as an async binding does.
+**`$watch(fn)`.** The watch belongs to the element it is made from and stops when that element is torn down. An async `fn` follows only the names it reads before its first `await`, and must not assign them after it, as with an async binding.
 
 **`$debounce(fn, ms, { key, abortable })`.** Calls from the same attribute or `$watch` count as one, so only the last runs. To choose which calls count as one, pass a `key`: calls from the same element with the same key count as one. `abortable: true` drops a run still waiting when the scope starts a request.
 
@@ -295,7 +295,7 @@ To leave the page, as when a request needs a login, answer with `n-redirect`, no
 
 | Event | When |
 |---|---|
-| `init` | An element with `n-on-*`, or with an `n-bind-*` whose property Nagi accepts, is set up. It fires once everything set up with it (on load, by a whole response, or by `nagi.init`) is bound and `$refs` are up to date, in the order Nagi found the elements, so a handler can reach the elements inside and the rest of the response |
+| `init` | An element with `n-on-*`, or with an `n-bind-*` whose property Nagi accepts, is set up. It fires once everything set up with it (on load, by a whole response, or by `nagi.init`) is bound and `$refs` are up to date, so a handler can reach the elements inside and the rest of the response |
 | `destroy` | An element that got `init` is about to be removed by a swap, or is passed to `nagi.destroy` |
 | `fetcherr` | A request fails or times out, or its response is not 2xx and has no `n-redirect`. `e.detail` has `url`, `status`, `text`, `err` and `swapped` |
 | `fetchskip` | A write is skipped because the same one is in flight. `e.detail` has `method` and `url` |
