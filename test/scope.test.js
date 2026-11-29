@@ -340,17 +340,17 @@ describe("n-let-*", () => {
 
 describe("names kept for Nagi", () => {
     it("logs an n-let-* named like a helper, and keeps the helper", async () => {
-        const page = await mount(`<div id="d" n-scope n-let-$get="() => 1" n-let-_nagifetching="true" n-let-__proto__="{}"></div>`);
+        const page = await mount(`<div id="d" n-scope n-let-$get="() => 1" n-let-__proto__="{}"></div>`);
         const scope = page.scope("#d");
         expect(typeof scope.$get).toBe("function");
-        expect(page.errors).toHaveLength(3);
+        expect(page.errors).toHaveLength(2);
     });
 
-    it("logs an n-scope key named like a helper, and leaves it out", async () => {
+    it("logs an n-scope key named like a helper, and leaves it out, but keeps other names", async () => {
         const page = await mount(`<div id="d" n-scope="{ $x: 1, _nagiY: 2, n: 3 }"></div>`);
         const scope = page.scope("#d");
-        expect([Object.hasOwn(scope, "$x"), Object.hasOwn(scope, "_nagiY"), scope.n]).toEqual([false, false, 3]);
-        expect(page.errors).toHaveLength(2);
+        expect([Object.hasOwn(scope, "$x"), scope._nagiY, scope.n]).toEqual([false, 2, 3]);
+        expect(page.errors).toHaveLength(1);
     });
 
     it("lets a bind read a key named like an Object.prototype member", async () => {

@@ -6,11 +6,19 @@
 // Licensed under the MIT License.
 
 (() => {
-    // Important reactivity stuff
-    let currentBind = null;
-    let currentEl = null;
-    let currentHandler = null;
-    let currentSite = null;
+    let current = { el: null, run: null, site: null };
+
+    const within = (context, fn) => {
+        const prev = current;
+        current = context;
+        try {
+            return fn();
+        } finally {
+            current = prev;
+        }
+    };
+
+    const runWithEl = (el, fn, run = null, site = null) => within({ el, run, site }, fn);
 
     // Utility functions
     const dispatch = (el, name, opts) => el.dispatchEvent(new CustomEvent(name, { bubbles: true, detail: {}, ...opts }));
@@ -54,42 +62,48 @@
         for (; el; el = el.parentElement) if (stateOf(el).proxy) return el;
     };
 
-    const getClosestProxy = (el) => stateOf(closestScope(el)).proxy ?? (recordOf(el).own ??= reactive(giveHelpers({}, el)));
+    const getClosestProxy = (el) => stateOf(closestScope(el)).proxy ?? (recordOf(el).own ??= reactive({}, undefined, el));
 
-    const hostOf = (scope) => currentEl ?? scope._nagiEl;
+    const scopes = new WeakMap();
+    const internalsOf = (scope) => scopes.get(scope);
 
-    const giveHelpers = (raw, el, outer) => {
-        Object.entries({ ...helpers(), _nagiEl: el, $refs: refsOf(outer) }).forEach(([key, value]) => define(raw, key, value, false));
-        return raw;
+    const hostOf = (scope) => current.el ?? internalsOf(scope).el;
+
+    let heldRuns = null;
+
+    const tracker = () => {
+        const deps = new Map();
+        const track = (key) => {
+            if (!current.run) return;
+            const runs = deps.get(key) ?? deps.set(key, new Set()).get(key);
+            runs.add(current.run);
+            current.run.deps.add(runs);
+        };
+        const trigger = (keys, cause, holdable = false) => {
+            const runs = new Set(keys.flatMap((key) => [...(deps.get(key) ?? [])]));
+            if (holdable && heldRuns) runs.forEach((run) => heldRuns.add(run));
+            else runs.forEach((run) => run(cause));
+        };
+        return { track, trigger };
+    };
+
+    const holdRefs = (fn) => {
+        if (heldRuns) return fn();
+        const held = (heldRuns = new Set());
+        try {
+            return fn();
+        } finally {
+            heldRuns = null;
+            held.forEach((run) => run());
+        }
     };
 
     const refsOwn = new WeakMap();
     const refKeys = Symbol();
-    let heldRefs = null;
 
-    const refsOf = (outer) => {
-        const own = Object.create(outer?.$refs ?? Object.prototype);
-        const deps = new Map();
-        const track = (name) => {
-            if (!currentBind) return;
-            const runs = deps.get(name) ?? deps.set(name, new Set()).get(name);
-            runs.add(currentBind);
-            currentBind.deps.add(runs);
-        };
-        const runsOf = (names) => new Set(names.flatMap((name) => [...(deps.get(name) ?? [])]));
-        const changed = (names) => {
-            const cause = names.find((name) => typeof name === "string");
-            if (!heldRefs) return runsOf(names).forEach((run) => run(cause));
-            const held = heldRefs.get(runsOf) ?? heldRefs.set(runsOf, new Set()).get(runsOf);
-            names.forEach((name) => held.add(name));
-        };
-        const put = (target, name, value) => {
-            const had = Object.hasOwn(target, name);
-            if (had && target[name] === value) return true;
-            Object.defineProperty(target, name, { value, writable: true, enumerable: true, configurable: true });
-            changed(had ? [name] : [name, refKeys]);
-            return true;
-        };
+    const refsOf = (outerRefs) => {
+        const own = Object.create(outerRefs ?? Object.prototype);
+        const { track, trigger } = tracker();
         const refs = new Proxy(own, {
             get: (target, name) => {
                 track(name);
@@ -99,11 +113,17 @@
                 track(name);
                 return Reflect.has(target, name);
             },
-            set: (target, name, value) => put(target, name, value),
+            set: (target, name, value) => {
+                const had = Object.hasOwn(target, name);
+                if (had && target[name] === value) return true;
+                define(target, name, value);
+                trigger(had ? [name] : [name, refKeys], name, true);
+                return true;
+            },
             deleteProperty: (target, name) => {
                 if (!Object.hasOwn(target, name)) return true;
                 delete target[name];
-                changed([name, refKeys]);
+                trigger([name, refKeys], name, true);
                 return true;
             },
             ownKeys: (target) => {
@@ -115,38 +135,9 @@
         return refs;
     };
 
-    const holdRefs = (fn) => {
-        if (heldRefs) return fn();
-        const held = (heldRefs = new Map());
-        try {
-            return fn();
-        } finally {
-            heldRefs = null;
-            const runs = new Set();
-            held.forEach((names, runsOf) => runsOf([...names]).forEach((run) => runs.add(run)));
-            runs.forEach((run) => run());
-        }
-    };
+    const outdated = () => current.gen !== undefined && stateOf(current.el).gen !== current.gen;
 
-    let currentStale = false;
-    const startsWork = /^\$(watch|persist|debounce|get|post|put|patch|delete|fetch)$/;
-
-    const cannotStart = (el, scope) => !!stateOf(el).gone || currentStale || staleScope(scope);
-
-    const staleScope = (scope) => {
-        const el = scope?._nagiEl;
-        return !!el && stateOf(el).proxy !== scope && stateOf(el).own !== scope;
-    };
-
-    const atHost = (el, site, fn, stale = false) => {
-        const prev = [currentEl, currentSite, currentStale];
-        [currentEl, currentSite, currentStale] = [el, site, stale];
-        try {
-            return fn();
-        } finally {
-            [currentEl, currentSite, currentStale] = prev;
-        }
-    };
+    const cannotStart = (el, scope) => !!stateOf(el).gone || outdated() || !!internalsOf(scope)?.gone;
 
     const hostHelpers = ["$dispatch", "$dataset", "$get", "$post", "$put", "$patch", "$delete", "$fetch", "$debounce", "$watch", "$persist"];
 
@@ -156,19 +147,9 @@
         return new Proxy(made, {
             has: (_, name) => hostHelpers.includes(name),
             get: (_, name) =>
-                hostHelpers.includes(name) ? (made[name] ||= (...args) => atHost(el, name === "$debounce" ? site : null, () => scope[name](...args), startsWork.test(name) && (stateOf(el).gen !== gen || staleScope(scope)))) : undefined,
+                hostHelpers.includes(name) ? (made[name] ||= (...args) => within({ ...current, el, site, gen }, () => scope[name](...args))) : undefined,
             set: (_, name, value) => Reflect.set(scope, name, value),
         });
-    };
-
-    const runWithEl = (el, fn, bind = null, handler = null) => {
-        const prev = [currentEl, currentBind, currentHandler, currentSite, currentStale];
-        [currentEl, currentBind, currentHandler, currentSite, currentStale] = [el, bind, handler, null, false];
-        try {
-            return fn();
-        } finally {
-            [currentEl, currentBind, currentHandler, currentSite, currentStale] = prev;
-        }
     };
 
     const unlink = (run) => {
@@ -189,10 +170,10 @@
 
     const runPlace = (run) => ["in", run.owner ?? "the page", run.label ?? "$watch"];
 
-    const watch = (fn, el = currentEl, owner = el, attr, label) => {
-        if (stateOf(owner).gone || currentStale) return Object.assign(() => {}, { gone: true, deps: new Set(), children: [] });
+    const watch = (fn, el = current.el, owner = el, attr, label) => {
+        if (stateOf(owner).gone || outdated()) return Object.assign(() => {}, { gone: true, deps: new Set(), children: [] });
         const run = (cause) => {
-            if (run.gone || run === currentBind) return;
+            if (run.gone || run === current.run) return;
             if (run.active) {
                 run.dirty = true;
                 if (cause !== undefined) run.cause = cause;
@@ -221,205 +202,191 @@
         };
         Object.assign(run, { owner, attr, label, deps: new Set(), children: [] });
         owner && (recordOf(owner).runs ||= new Set()).add(run);
-        run.key = currentBind ? `${currentBind.key}.${currentBind.children.length}` : `run${++runCount}`;
-        currentBind?.children.push(run);
+        run.key = current.run ? `${current.run.key}.${current.run.children.length}` : `run${++runCount}`;
+        current.run?.children.push(run);
         run();
         return run;
     };
 
-    // Helpers that are included with every data object
-    const helpers = (pending = 0, writing = new Set(), controllers = new Set(), read = null) => ({
-        $fetching: false,
-        _nagiAbort: new AbortController(),
-        ...Object.fromEntries(
-            ["GET", "POST", "PUT", "PATCH", "DELETE"].map((method) => [
-                `$${method.toLowerCase()}`,
-                function (url, data, options) {
-                    this.$fetch(url, method, data, options);
-                },
-            ]),
-        ),
-        $abort() {
-            controllers.forEach((controller) => controller.abort());
-            this._nagiStop();
-        },
-        _nagiStop() {
-            read?.abort();
-            this._nagiAbort.abort();
-            this._nagiAbort = new AbortController();
-        },
-        $fetch(url, method, data, options) {
-            options ??= {};
-            const el = hostOf(this);
-            const controller = new AbortController();
-            const { signal } = controller;
-            method = (method || "GET").toUpperCase();
-            url = String(url);
-            const reading = /^(GET|HEAD|OPTIONS)$/.test(method);
-            const inQuery = /^(GET|HEAD|DELETE)$/.test(method);
-            const dedupe = options.dedupe !== false;
-            const stale = cannotStart(el, this);
-            const gen = stateOf(el).gen;
-            const report = (name, detail, cancelable = false) => {
-                const wasStale = currentStale;
-                currentStale = false;
-                try {
-                    return dispatch(!stale && el?.isConnected && stateOf(el).gen === gen ? el : document, name, { detail, cancelable });
-                } finally {
-                    currentStale = wasStale;
+    const helperNames = new Set(["$fetching", "$refs", "$get", "$post", "$put", "$patch", "$delete", "$fetch", "$abort", "$dataset", "$watch", "$dispatch", "$debounce", "$persist"]);
+
+    const setFetching = (st, value) => {
+        if (st.fetching === value) return;
+        st.fetching = value;
+        st.trigger(["$fetching"], "$fetching");
+    };
+
+    const stopScope = (st) => {
+        st.read?.abort();
+        st.abort.abort();
+        st.abort = new AbortController();
+    };
+
+    const request = (scope, st, url, method, data, options) => {
+        options ??= {};
+        const el = hostOf(scope);
+        const controller = new AbortController();
+        const { signal } = controller;
+        method = (method || "GET").toUpperCase();
+        url = String(url);
+        const reading = /^(GET|HEAD|OPTIONS)$/.test(method);
+        const inQuery = /^(GET|HEAD|DELETE)$/.test(method);
+        const dedupe = options.dedupe !== false;
+        const stale = cannotStart(el, scope);
+        const gen = stateOf(el).gen;
+        const report = (name, detail, cancelable = false) =>
+            dispatch(!stale && el?.isConnected && stateOf(el).gen === gen ? el : document, name, { detail, cancelable });
+
+        const body = runWithEl(el, () => bodyOf(data));
+        const entries = [...body];
+        const opts = { headers: { "n-request": true }, method, signal };
+        if (inQuery) {
+            if (entries.some(([, value]) => typeof value !== "string")) console.warn("[Nagi] files are not sent with", method, url);
+            url = withQuery(url, String(new URLSearchParams(entries.filter(([, value]) => typeof value === "string"))));
+        } else opts.body = body;
+
+        const write = !reading && `${method} ${url} ${opts.body ? new URLSearchParams(sentOf(entries)) : ""}`;
+        if (dedupe && st.writing.has(write)) return void report("fetchskip", { method, url });
+
+        if (!stale) {
+            stopScope(st);
+            if (reading) st.read = controller;
+            if (reading && el) recordOf(el).read = controller;
+        }
+        const deduped = write && dedupe;
+        if (deduped) st.writing.add(write);
+        st.controllers.add(controller);
+        let timedOut = false;
+        let done = null;
+        let received = false;
+        const { timeout } = options;
+        const timer = Number.isFinite(timeout) && timeout > 0 && setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+        }, Math.min(timeout, 2147483647));
+        st.pending++;
+        setFetching(st, true);
+
+        fetch(url, opts)
+            .then(async (res) => {
+                const redirect = res.headers.get("n-redirect");
+                if (redirect) {
+                    res.body?.cancel();
+                    if (!signal.aborted && report("fetchredirect", { url: redirect }, true)) location.assign(redirect);
+                    return;
                 }
-            };
-            let write;
 
-            const opts = runWithEl(el, () => {
-                const body = bodyOf(data);
-                const entries = [...body];
-                const opts = { headers: { "n-request": true }, method, signal };
-                if (inQuery) {
-                    if (entries.some(([, value]) => typeof value !== "string"))
-                        console.warn("[Nagi] files are not sent with", method, url);
-                    url = withQuery(url, String(new URLSearchParams(entries.filter(([, value]) => typeof value === "string"))));
-                } else opts.body = body;
+                const text = await readText(res.body);
+                if (signal.aborted) return;
+                received = true;
 
-                write = !reading && `${method} ${url} ${opts.body ? new URLSearchParams(sentOf(entries)) : ""}`;
-                if (dedupe && writing.has(write)) return;
+                const swapped = res.ok || fragmentsOf(text).some((child) => child.id && document.getElementById(child.id));
 
-                if (!stale) {
-                    read?.abort();
-                    this._nagiAbort.abort();
-                }
-                return opts;
-            });
-
-            if (!opts) {
-                report("fetchskip", { method, url });
-                return;
-            }
-
-            if (!stale) {
-                this._nagiAbort = new AbortController();
-                if (reading) read = controller;
-                if (reading && el) recordOf(el).read = controller;
-            }
-            const deduped = write && dedupe;
-            if (deduped) writing.add(write);
-            controllers.add(controller);
-            let timedOut = false;
-            let done = null;
-            let received = false;
-            const { timeout } = options;
-            const timer = Number.isFinite(timeout) && timeout > 0 && setTimeout(() => {
-                timedOut = true;
-                controller.abort();
-            }, Math.min(timeout, 2147483647));
-            pending++;
-            this.$fetching = true;
-
-            fetch(url, opts)
-                .then(async (res) => {
-                    const redirect = res.headers.get("n-redirect");
-                    if (redirect) {
-                        res.body?.cancel();
-                        if (!signal.aborted && report("fetchredirect", { url: redirect }, true)) location.assign(redirect);
-                        return;
-                    }
-
-                    const text = await readText(res.body);
-                    if (signal.aborted) return;
-                    received = true;
-
-                    const swapped = res.ok || fragmentsOf(text).some((child) => child.id && document.getElementById(child.id));
-
-                    const replace = res.headers.get("n-replace-url");
-                    if (replace) {
-                        try {
-                            history.replaceState(history.state, "", replace);
-                        } catch (err) {
-                            console.warn("[Nagi] cannot replace the URL with", replace, err);
-                        }
-                    }
-                    const applied = swapped ? swap(text) : 0;
-                    if (!res.ok)
-                        throw Object.assign(new Error(`${res.status} ${res.statusText}`), { status: res.status, text, swapped });
-                    done = { url, status: res.status, swapped: applied > 0 };
-                })
-                .catch((err) => {
-                    if (timedOut) err = new DOMException("The request timed out.", "TimeoutError");
-                    else if (signal.aborted && !received) return;
-                    report("fetcherr", { err, url, status: err?.status, text: err?.text, swapped: !!err?.swapped });
-                })
-                .finally(() => {
-                    clearTimeout(timer);
-                    controllers.delete(controller);
-                    if (read === controller) read = null;
-                    if (stateOf(el).read === controller) recordOf(el).read = null;
-                    if (deduped) writing.delete(write);
-                    if (!--pending) this.$fetching = false;
-                    if (done) report("fetchdone", done);
-                });
-        },
-        $dataset() {
-            let datasets = {};
-            for (let el = hostOf(this); el?.nodeType === 1; el = el.parentElement) datasets = { ...el.dataset, ...datasets };
-            return datasets;
-        },
-        $watch(fn) {
-            if (!staleScope(this)) watch(fn, this ? hostOf(this) : currentEl);
-        },
-        $dispatch(evt, detail, opts) {
-            dispatch(hostOf(this) ?? document, evt, { detail, ...opts });
-        },
-        $debounce(fn, ms, options) {
-            const { key: given, abortable = false } = typeof options === "object" && options ? options : { abortable: !!options };
-            const el = hostOf(this);
-            const signal = abortable && runWithEl(el, () => this._nagiAbort?.signal);
-            if (cannotStart(el, this)) return;
-            const timers = (recordOf(el ?? document).timers ||= new Map());
-            const site = currentBind?.key ?? currentSite ?? (currentHandler ? idOf(currentHandler) : "");
-            const key = given !== undefined ? given : `\0${site}`;
-            clearTimeout(timers.get(key));
-            timers.set(key, setTimeout(() => {
-                timers.delete(key);
-                if (!signal?.aborted) runWithEl(el, () => ((currentSite = site), fn()));
-            }, ms));
-        },
-        $persist(prop, key) {
-            if (cannotStart(hostOf(this), this)) return;
-            key = key || `_nagiProp-${prop}`;
-            const warned = new Set();
-            const warn = (doing, err) => {
-                if (!warned.has(doing)) console.warn(`[Nagi] cannot ${doing} the stored value of`, prop, "\n", err);
-                warned.add(doing);
-            };
-
-            let stored;
-            try {
-                const text = localStorage.getItem(key);
-                if (text) stored = { value: JSON.parse(text) };
-            } catch (err) {
-                warn("read", err);
-            }
-            if (stored) this[prop] = stored.value;
-
-            watch(() => {
-                const value = this[prop];
-                try {
-                    const text = JSON.stringify(value);
-                    if (text === undefined) localStorage.removeItem(key);
-                    else localStorage.setItem(key, text);
-                } catch (err) {
-                    warn("save", err);
+                const replace = res.headers.get("n-replace-url");
+                if (replace) {
                     try {
-                        localStorage.removeItem(key);
-                    } catch {}
+                        history.replaceState(history.state, "", replace);
+                    } catch (err) {
+                        console.warn("[Nagi] cannot replace the URL with", replace, err);
+                    }
                 }
-            }, hostOf(this), hostOf(this), undefined, "$persist");
-        },
-    });
+                const applied = swapped ? swap(text) : 0;
+                if (!res.ok) throw Object.assign(new Error(`${res.status} ${res.statusText}`), { status: res.status, text, swapped });
+                done = { url, status: res.status, swapped: applied > 0 };
+            })
+            .catch((err) => {
+                if (timedOut) err = new DOMException("The request timed out.", "TimeoutError");
+                else if (signal.aborted && !received) return;
+                report("fetcherr", { err, url, status: err?.status, text: err?.text, swapped: !!err?.swapped });
+            })
+            .finally(() => {
+                clearTimeout(timer);
+                st.controllers.delete(controller);
+                if (st.read === controller) st.read = null;
+                if (stateOf(el).read === controller) recordOf(el).read = null;
+                if (deduped) st.writing.delete(write);
+                if (!--st.pending) setFetching(st, false);
+                if (done) report("fetchdone", done);
+            });
+    };
+
+    const helpersFor = (scope, st) => {
+        const send = (method) => (url, data, options) => request(scope, st, url, method, data, options);
+        return {
+            $get: send("GET"),
+            $post: send("POST"),
+            $put: send("PUT"),
+            $patch: send("PATCH"),
+            $delete: send("DELETE"),
+            $fetch: (url, method, data, options) => request(scope, st, url, method, data, options),
+            $abort() {
+                st.controllers.forEach((controller) => controller.abort());
+                stopScope(st);
+            },
+            $dataset() {
+                let datasets = {};
+                for (let el = hostOf(scope); el?.nodeType === 1; el = el.parentElement) datasets = { ...el.dataset, ...datasets };
+                return datasets;
+            },
+            $watch(fn) {
+                if (!st.gone) watch(fn, hostOf(scope));
+            },
+            $dispatch(evt, detail, opts) {
+                dispatch(hostOf(scope) ?? document, evt, { detail, ...opts });
+            },
+            $debounce(fn, ms, options) {
+                const { key: given, abortable = false } = typeof options === "object" && options ? options : { abortable: !!options };
+                const el = hostOf(scope);
+                const signal = abortable && st.abort.signal;
+                if (cannotStart(el, scope)) return;
+                const timers = (recordOf(el ?? document).timers ||= new Map());
+                const site = current.run?.key ?? current.site ?? "";
+                const key = given !== undefined ? given : `\0${site}`;
+                clearTimeout(timers.get(key));
+                timers.set(key, setTimeout(() => {
+                    timers.delete(key);
+                    if (!signal?.aborted) runWithEl(el, fn, null, site);
+                }, ms));
+            },
+            $persist(prop, key) {
+                const el = hostOf(scope);
+                if (cannotStart(el, scope)) return;
+                key = key || `_nagiProp-${prop}`;
+                const warned = new Set();
+                const warn = (doing, err) => {
+                    if (!warned.has(doing)) console.warn(`[Nagi] cannot ${doing} the stored value of`, prop, "\n", err);
+                    warned.add(doing);
+                };
+
+                let stored;
+                try {
+                    const text = localStorage.getItem(key);
+                    if (text) stored = { value: JSON.parse(text) };
+                } catch (err) {
+                    warn("read", err);
+                }
+                if (stored) scope[prop] = stored.value;
+
+                watch(() => {
+                    const value = scope[prop];
+                    try {
+                        const text = JSON.stringify(value);
+                        if (text === undefined) localStorage.removeItem(key);
+                        else localStorage.setItem(key, text);
+                    } catch (err) {
+                        warn("save", err);
+                        try {
+                            localStorage.removeItem(key);
+                        } catch {}
+                    }
+                }, el, el, undefined, "$persist");
+            },
+        };
+    };
 
     const fileIds = new WeakMap();
     let fileCount = 0;
-    const idOf = (file) => {
+    const fileIdOf = (file) => {
         if (!fileIds.has(file)) fileIds.set(file, ++fileCount);
         return fileIds.get(file);
     };
@@ -473,7 +440,7 @@
 
     const bodyOf = (data) => {
         if (typeof data === "string") return new URLSearchParams(data);
-        if (announcers.has(data)) return objectBody(data);
+        if (scopes.has(data)) return objectBody(data);
         if (typeof data?.preventDefault === "function" || data?.nodeType === 1) return formBody(data);
         if (isListOf(data, "append")) return data;
         return objectBody(data);
@@ -490,7 +457,7 @@
     const sentOf = (entries) =>
         entries.map(([key, value]) => [
             key,
-            typeof value === "string" ? value : value.size || value.name ? `\0file${idOf(value)}` : "\0empty",
+            typeof value === "string" ? value : value.size || value.name ? `\0file${fileIdOf(value)}` : "\0empty",
         ]);
 
     const readText = async (body) => {
@@ -511,7 +478,11 @@
         [el, ...el.querySelectorAll("*")].forEach((node) => stateOf(node).bound && !stateOf(node).initDue && dispatch(node, "destroy", { bubbles: false }));
         [el, ...el.querySelectorAll("*")].forEach((node) => {
             const record = stateOf(node);
-            (record.proxy ?? record.own)?._nagiStop();
+            const st = internalsOf(record.proxy ?? record.own);
+            if (st) {
+                stopScope(st);
+                st.gone = true;
+            }
             record.read?.abort();
             record.runs?.forEach(kill);
             record.cleanup?.forEach((clean) => clean());
@@ -520,7 +491,7 @@
         });
         [el, ...el.querySelectorAll("[n-ref]")].forEach((node) => {
             const scopeEl = stateOf(node).refScope;
-            const refs = stateOf(scopeEl).raw?.$refs;
+            const refs = internalsOf(stateOf(scopeEl).proxy)?.refs;
             const own = refsOwn.get(refs);
             const name = node.getAttribute("n-ref");
             stateOf(node).refScope = null;
@@ -620,7 +591,7 @@
     };
 
     const reserved = (key, el) => {
-        if (key !== "__host" && !/^(\$|_nagi|__proto__$)/i.test(key)) return false;
+        if (!key.startsWith("$") && key !== "__proto__") return false;
         console.error("[Nagi] this name is Nagi's own:", key, el);
         return true;
     };
@@ -639,7 +610,7 @@
         const names = new Proxy(Object.create(null), {
             has: (_, name) => open && typeof name === "string" && name in outer,
             get: (_, name) => {
-                if (typeof name === "string" && /^(\$|_nagi)/i.test(name)) return undefined;
+                if (helperNames.has(name)) return undefined;
                 const value = outer[name];
                 return typeof value === "function" ? boundTo(outer, value) : value;
             },
@@ -671,36 +642,29 @@
         return failed;
     };
 
-    const announcers = new WeakMap();
-
-    const reactive = (rawData, outer) => {
-        const trackedDeps = new Map();
+    const reactive = (raw, outer, el) => {
+        const { track, trigger } = tracker();
+        const st = { el, raw, trigger, gone: false, fetching: false, pending: 0, writing: new Set(), controllers: new Set(), read: null, abort: new AbortController() };
         const fromOuter = (obj, prop) => !(prop in obj) && !!outer && prop in outer;
-        const track = (prop) => {
-            if (!currentBind) return;
-            const deps = trackedDeps.get(prop) ?? trackedDeps.set(prop, new Set()).get(prop);
-            deps.add(currentBind);
-            currentBind.deps.add(deps);
-        };
-        const announce = (prop) => {
-            const deps = trackedDeps.get(prop);
-            deps && [...deps].forEach((run) => run(prop));
-        };
 
-        const proxy = new Proxy(rawData, {
+        const proxy = new Proxy(raw, {
             has(obj, prop) {
                 if (prop === "$el" || prop === "__host") return false;
-                if (prop in obj) return true;
+                if (helperNames.has(prop) || prop in obj) return true;
                 track(prop);
                 return !!outer && prop in outer;
             },
             get(obj, prop, receiver) {
+                if (helperNames.has(prop)) {
+                    if (prop === "$fetching") track(prop);
+                    return prop === "$fetching" ? st.fetching : prop === "$refs" ? st.refs : st.helpers[prop];
+                }
                 track(prop);
                 if (fromOuter(obj, prop)) {
                     const value = outer[prop];
                     return typeof value === "function" ? boundTo(outer, value) : value;
                 }
-                if (currentBind && outer && !(prop in obj)) outer[prop];
+                if (current.run && outer && !(prop in obj)) outer[prop];
                 return Reflect.get(obj, prop, receiver);
             },
             set(obj, prop, val, receiver) {
@@ -708,18 +672,20 @@
                 const found = descriptorOf(obj, prop);
                 if (found && "value" in found && val !== Object(val) && Object.is(obj[prop], val)) return true;
                 if (!Reflect.set(obj, prop, val, receiver)) return false;
-                announce(prop);
+                trigger([prop], prop);
                 return true;
             },
         });
-        announcers.set(proxy, announce);
+        st.refs = refsOf(outer && internalsOf(outer).refs);
+        st.helpers = helpersFor(proxy, st);
+        scopes.set(proxy, st);
         return proxy;
     };
 
-    const announceName = (scopeEl, key) => announcers.get(stateOf(scopeEl).proxy)(key);
+    const announceName = (scopeEl, key) => internalsOf(stateOf(scopeEl).proxy).trigger([key], key);
 
     const giveName = (scopeEl, key, value) => {
-        define(stateOf(scopeEl).raw, key, value);
+        define(internalsOf(stateOf(scopeEl).proxy).raw, key, value);
         announceName(scopeEl, key);
     };
 
@@ -737,10 +703,9 @@
             recordOf(dataEl).broken = true;
             return;
         }
-        const rawData = giveHelpers(base, dataEl, outer);
-        const proxyData = reactive(rawData, outer);
+        const proxyData = reactive(base, outer, dataEl);
 
-        Object.assign(recordOf(dataEl), { proxy: proxyData, raw: rawData });
+        recordOf(dataEl).proxy = proxyData;
 
         attrs.forEach(({ name, value }) => {
             const key = name.match(/^n-let-(.+)$/)?.[1];
@@ -748,7 +713,7 @@
             const result = value.trim() ? runWithEl(dataEl, () => evaluate(value, proxyData, proxyData, dataEl, undefined, name)) : undefined;
             if (result === failed) return;
             try {
-                if (!(key in rawData) || !Reflect.set(proxyData, key, result)) giveName(dataEl, key, result);
+                if (!(key in base) || !Reflect.set(proxyData, key, result)) giveName(dataEl, key, result);
             } catch (err) {
                 console.error("[Nagi] failed to set:", key, dataEl, "\n", err);
             }
@@ -782,7 +747,8 @@
     };
 
     const fieldOf = (inputEl, scopeEl) => {
-        const { proxy: proxyData, raw: rawData } = stateOf(scopeEl);
+        const proxyData = stateOf(scopeEl).proxy;
+        const rawData = internalsOf(proxyData).raw;
         const { name, type, form } = inputEl;
         const listed = type === "checkbox" && inputEl.hasAttribute("value");
         const owned = (recordOf(scopeEl).fields ||= new Map());
@@ -860,7 +826,7 @@
         if (kind === "on") {
             if (/^\s*(async\s+)?(\([^)]*\)|[\w$]+)\s*=>/.test(value))
                 console.warn("[Nagi] n-on-* runs statements, and this only makes a function:", name, bindEl);
-            return `${JSON.stringify("@" + rest)}: async (e) => {${value}\n}`;
+            return { listens: true, key: rest, source: `async (e) => {${value}\n}` };
         }
         if (!kind) return;
 
@@ -878,10 +844,9 @@
         if (!(sub && keyed) && !(sub ? writable(bindEl[main], inner) : writable(bindEl, main)))
             return console.error("[Nagi] cannot write:", name, bindEl);
 
-        const key = main + (sub ? "." + inner : "");
         const body = value.replace(/[\s;]+$/, "");
         const empty = !body.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "").trim();
-        return `${JSON.stringify(key)}: () => (${empty ? "undefined" : body}\n)`;
+        return { listens: false, key: main + (sub ? "." + inner : ""), source: `() => (${empty ? "undefined" : body}\n)` };
     };
 
     const classesOf = (v) =>
@@ -929,9 +894,9 @@
             if (mods.includes("prevent")) e.preventDefault();
             if (mods.includes("stop")) e.stopPropagation();
 
-            if (delay) proxyData.$debounce(() => runWithEl(bindEl, () => handle(val, e, place), null, val), delay);
+            if (delay) proxyData.$debounce(() => runWithEl(bindEl, () => handle(val, e, place), null, name), delay);
             else handle(val, e, place);
-        }, null, val);
+        }, null, name);
 
         const listenOn = mods.includes("window") ? window : bindEl;
         listenOn.addEventListener(eventName, listener, { once: mods.includes("once") });
@@ -996,7 +961,7 @@
             const scopeEl = stateOf(el).proxy ? (closestScope(el.parentElement) ?? el) : closestScope(el);
             if (!scopeEl) return console.error("[Nagi] n-ref needs a scope:", el);
             recordOf(el).refScope = scopeEl;
-            stateOf(scopeEl).raw.$refs[el.getAttribute("n-ref")] = el;
+            internalsOf(stateOf(scopeEl).proxy).refs[el.getAttribute("n-ref")] = el;
         });
 
         each("[n-form]").forEach((form) => closestScope(form) || console.error("[Nagi] n-form needs a scope:", form));
@@ -1013,22 +978,23 @@
 
         each("*").forEach((bindEl) => {
             if (stateOf(bindEl).bound) return void (stateOf(bindEl).initDue && heldInits.push(bindEl));
-            const entries = [...bindEl.attributes]
-                .map(({ name, value }) => [name, sourceOf(bindEl, name, value)])
-                .filter(([, source]) => source);
+            const entries = [...bindEl.attributes].flatMap(({ name, value }) => {
+                const found = sourceOf(bindEl, name, value);
+                return found ? [{ ...found, name }] : [];
+            });
             if (!entries.length) return;
             recordOf(bindEl).bound = true;
 
             const proxyData = getClosestProxy(bindEl);
-            const props = entries.flatMap(([name, source]) => {
-                const made = evaluate(`{${source}}`, proxyData, proxyData, bindEl, hostLayer(bindEl, proxyData, name), name);
-                return made === failed ? [] : Object.entries(made).map(([key, val]) => [key, val, name]);
+            const made = entries.flatMap((entry) => {
+                const fn = evaluate(entry.source, proxyData, proxyData, bindEl, hostLayer(bindEl, proxyData, entry.name), entry.name);
+                return fn === failed ? [] : [{ ...entry, fn }];
             });
 
             recordOf(bindEl).initDue = true;
-            for (const [key, val, name] of props) {
-                if (key.startsWith("@")) listen(bindEl, key.slice(1), val, proxyData, name);
-                else bindProp(bindEl, key, val, name);
+            for (const { listens, key, fn, name } of made) {
+                if (listens) listen(bindEl, key, fn, proxyData, name);
+                else bindProp(bindEl, key, fn, name);
             }
             heldInits.push(bindEl);
         });
