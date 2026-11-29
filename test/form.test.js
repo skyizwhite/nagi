@@ -273,6 +273,18 @@ describe("n-form", () => {
         expect(page.scope("#f").qty).toBe("");
     });
 
+    it("leaves a number field bound to its own name as typed while it reads the same, and sets it when the name changes", async () => {
+        const page = await mount(`
+            <form id="f" n-scope n-form><input id="q" type="number" name="qty" value="1" n-bind-value="qty"><button id="b" type="button" n-on-click="qty++"></button></form>
+        `);
+        const q = page.$("#q");
+        q.value = "3.0";
+        q.dispatchEvent(new page.window.Event("input"));
+        expect([q.value, page.scope("#f").qty]).toEqual(["3.0", 3]);
+        page.$("#b").click();
+        expect([q.value, page.scope("#f").qty]).toEqual(["4", 4]);
+    });
+
     it("keeps what was typed into a field whose bind did not change", async () => {
         const page = await mount(`
             <form id="f" n-scope="{ user: { email: 'a@x' } }" n-form><input id="e" name="email" n-bind-value="user.email"></form>

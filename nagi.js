@@ -951,6 +951,7 @@
         const write = (value, later) => {
             const field = fieldOfBind();
             const before = field?.nagiFieldValue?.();
+            if (main === "value" && !rest.length && field === bindEl && sameValue(before, value)) return;
             const reread = () => field && !sameValue(before, field.nagiFieldValue?.()) && field.nagiReread?.();
             if (!later) {
                 writeOnly(value);
