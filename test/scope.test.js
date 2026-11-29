@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { mount } from "./helpers.js";
-import { later } from "./support.js";
 
 describe("n-scope", () => {
     it("makes a scope from an object literal", async () => {
@@ -524,19 +523,15 @@ describe("outer scopes", () => {
         expect([page.scope("#o").count, page.scope("#i").count]).toEqual([0, 11]);
     });
 
-    it("gives n-scope and n-let-* the same outer method, which keeps its code for $debounce", async () => {
+    it("gives n-scope and n-let-* the same outer method", async () => {
         const page = await mount(`
-            <div n-scope="{ log: [], a() { this.log = [...this.log, 'a'] }, b() { this.log = [...this.log, 'b'] } }">
-                <div id="i" n-scope="{ fa: a, fb: b }" n-let-la="a"></div>
+            <div n-scope="{ a() {} }">
+                <div id="i" n-scope="{ fa: a }" n-let-la="a"></div>
             </div>
         `);
         const inner = page.scope("#i");
         expect(inner.fa).toBe(inner.la);
         expect(inner.fa).toBe(inner.a);
-        inner.$debounce(inner.fa, 5);
-        inner.$debounce(inner.fb, 5);
-        await later(20);
-        expect([...inner.log].sort()).toEqual(["a", "b"]);
     });
 
     it("keeps the properties of an outer function read from n-scope", async () => {

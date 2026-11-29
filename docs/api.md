@@ -225,11 +225,10 @@ Every scope has these names. They are not sent with the scope. Defining these na
 
 **`$watch(fn)`.** The watch belongs to the element it is made from and stops when that element is torn down. An async `fn` follows only the names it reads before its first `await`, as an async binding does, and, like one, runs again each time it writes, after an `await`, a different value to a name it read before it. Make no `$watch` or `$persist` after an `await` in a binding or `$watch`, since each run would add another. Only the value a binding returns is dropped when a newer run has overtaken it, so return results that arrive late from an `n-bind-*` rather than assigning them from an async `$watch`. A rejected `fn` is logged.
 
-**`$debounce(fn, ms, { key, abortable })`.** Calls count as one, so only the last runs, when they come from the same place and pass a function with the same code:
+**`$debounce(fn, ms, { key, abortable })`.** Calls from the same place count as one, so only the last runs:
 
 - The same place is the same attribute or `$watch`, or, for `.debounce<ms>` and `this.$debounce`, the same handler.
-- Native functions, such as bound ones, count as the same code.
-- To choose which calls count as one, pass a `key`; calls from the same element with the same key count as one. Pass one for two bound functions, or closures in a loop, at one place; for `this.$debounce` after an `await`; and to each `$debounce` in the `$watch`es that a `$watch` or `n-bind-*` makes when any of those watches is made only under some condition.
+- To choose which calls count as one, pass a `key`; calls from the same element with the same key count as one. Pass one to each `$debounce` when one place has several, for `this.$debounce` after an `await`, and in the `$watch`es that a `$watch` or `n-bind-*` makes when any of those watches is made only under some condition.
 - `abortable: true` drops a run still waiting when the scope starts a request.
 
 **`$persist(name, key)`.** When called, it sets the name to the stored value, if there is one, and from then on saves the name as JSON whenever it changes. Call it from `n-on-init`. When the value gives no JSON, as `undefined` and functions do, or cannot be saved, the stored value is removed and the next page starts from the scope's own value. The key is `_nagiProp-<name>` unless given, the same on every page of the origin.

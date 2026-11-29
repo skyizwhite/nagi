@@ -229,17 +229,6 @@ describe("debounce", () => {
         expect([...page.scope("#i").got].sort()).toEqual(["input", "ping"]);
     });
 
-    it("keeps apart the different debounces of one handler", async () => {
-        const page = await mount(`
-            <div n-scope="{ got: [] }">
-                <button id="b" n-on-click="$debounce(() => got = [...got, 'a'], 10); $debounce(() => got = [...got, 'b'], 20)"></button>
-            </div>
-        `);
-        page.$("#b").click();
-        await later(40);
-        expect(page.scope("#b").got).toEqual(["a", "b"]);
-    });
-
     it("runs the debounce of a handler called quickly again only once", async () => {
         const page = await mount(`
             <div n-scope="{ ran: 0 }"><button id="b" n-on-click="$debounce(() => ran++, 20)"></button></div>
@@ -303,7 +292,7 @@ describe("debounce", () => {
         expect([...page.scope("#b").got].sort()).toEqual(["a", "b", "c", "d"]);
     });
 
-    it("counts calls with one key on one element as one, whatever their code, and takes any value as a key", async () => {
+    it("counts calls with one key on one element as one, and takes any value as a key", async () => {
         const page = await mount(`
             <div n-scope="{ got: [] }">
                 <button id="b" n-on-click="const a = {}, b = {}, s = Symbol('s');
@@ -384,7 +373,7 @@ describe("debounce", () => {
         expect(scope.saved).toBe(1);
     });
 
-    it("keeps apart debounces from different code with no handler or watcher", async () => {
+    it("keeps apart debounces of two elements after an await", async () => {
         const page = await mount(`
             <div n-scope n-let-a="0" n-let-b="0">
                 <button id="x" n-on-click="await 0; $debounce(() => a++, 10)"></button>
@@ -398,7 +387,7 @@ describe("debounce", () => {
         expect([scope.a, scope.b]).toEqual([1, 1]);
     });
 
-    it("keeps apart debounces of sibling watchers with the same code", async () => {
+    it("keeps apart debounces of sibling watchers", async () => {
         const page = await mount(`
             <div n-scope n-let-a="0" n-let-b="0" n-let-saved="[]">
                 <span id="s" n-on-init="[['a', () => a], ['b', () => b]].forEach(([name, read]) => $watch(() => { read(); $debounce(() => saved.push(name), 20) }))"></span>
