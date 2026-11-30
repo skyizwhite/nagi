@@ -218,7 +218,7 @@
         return run;
     };
 
-    const helperNames = new Set(["$fetching", "$refs", "$get", "$post", "$put", "$patch", "$delete", "$fetch", "$abort", "$dataset", "$watch", "$dispatch", "$debounce", "$persist"]);
+    const helperNames = new Set(["$fetching", "$refs", "$get", "$post", "$put", "$patch", "$delete", "$fetch", "$abort", "$watch", "$dispatch", "$debounce", "$persist"]);
 
     const setFetching = (st, value) => {
         if (st.fetching === value) return;
@@ -349,11 +349,6 @@
             $abort() {
                 st.controllers.forEach((controller) => controller.abort());
                 stopScope(st);
-            },
-            $dataset() {
-                let datasets = {};
-                for (let el = hostOf(scope); el?.nodeType === 1; el = el.parentElement) datasets = { ...el.dataset, ...datasets };
-                return datasets;
             },
             $watch(fn) {
                 if (!cannotStart(scope)) watch(fn, hostOf(scope));
@@ -626,13 +621,13 @@
         return fns.get(fn);
     };
 
-    const withOuterNames = (outer, fn) => {
-        if (!outer) return fn({});
+    const withNames = (constants, outer, fn) => {
         let open = true;
         const names = new Proxy(Object.create(null), {
-            has: (_, name) => open && typeof name === "string" && name in outer,
+            has: (_, name) => open && typeof name === "string" && (Object.hasOwn(constants, name) || (!!outer && name in outer)),
             get: (_, name) => {
-                const value = outer[name];
+                if (Object.hasOwn(constants, name)) return constants[name];
+                const value = outer?.[name];
                 return typeof value === "function" ? boundTo(outer, value) : value;
             },
         });
@@ -643,17 +638,26 @@
         }
     };
 
-    const baseOf = (dataEl, outer) => {
+    const constantsOf = (el) => Object.fromEntries(Object.entries(el.dataset).filter(([key]) => !reserved(key, el)));
+
+    const baseOf = (dataEl, outer, constants) => {
         const base = dataEl.getAttribute("n-scope")?.trim();
-        const made = base ? runWithEl(dataEl, () => withOuterNames(outer, (names) => evaluate(base, names, Object.freeze({}), dataEl, "n-scope"))) : {};
+        const made = base ? runWithEl(dataEl, () => withNames(constants, outer, (names) => evaluate(base, names, Object.freeze({}), dataEl, "n-scope"))) : {};
         try {
             if (made !== null && typeof made === "object" && typeof made.then !== "function") {
                 const descriptors = Object.getOwnPropertyDescriptors(made);
-                Object.keys(descriptors).forEach((key) => reserved(key, dataEl) && delete descriptors[key]);
+                Object.keys(descriptors).forEach((key) => {
+                    if (reserved(key, dataEl)) delete descriptors[key];
+                    else if (Object.hasOwn(constants, key)) {
+                        console.error("[Nagi] a data-* of the element already gave the scope this name:", key, dataEl);
+                        delete descriptors[key];
+                    }
+                });
                 Object.values(descriptors).forEach((d) => {
                     d.configurable = true;
                     if ("value" in d) d.writable = true;
                 });
+                Object.entries(constants).forEach(([key, value]) => (descriptors[key] = { value, writable: false, enumerable: true, configurable: true }));
                 return Object.create(Object.getPrototypeOf(made), descriptors);
             }
             if (made !== failed) console.error("[Nagi] n-scope must give an object, so Nagi leaves the element alone:", base, dataEl);
@@ -691,6 +695,7 @@
             set(obj, prop, val, receiver) {
                 if (fromOuter(obj, prop)) return Reflect.set(outer, prop, val);
                 const found = descriptorOf(obj, prop);
+                if (found && "value" in found && !found.writable) throw new TypeError(`[Nagi] cannot assign to a constant: ${String(prop)}`);
                 if (found && "value" in found && val !== Object(val) && Object.is(obj[prop], val)) return true;
                 if (!Reflect.set(obj, prop, val, receiver)) return false;
                 trigger([prop], prop);
@@ -703,11 +708,15 @@
         return proxy;
     };
 
-    const announceName = (scopeEl, key) => internalsOf(stateOf(scopeEl).proxy).trigger([key], key);
+    const hasName = (raw, name) => {
+        for (let o = raw; o && o !== Object.prototype; o = Object.getPrototypeOf(o)) if (Object.hasOwn(o, name)) return true;
+        return false;
+    };
 
-    const giveName = (scopeEl, key, value) => {
-        define(internalsOf(stateOf(scopeEl).proxy).raw, key, value);
-        announceName(scopeEl, key);
+    const giveName = (scope, key, value) => {
+        const { raw, trigger } = internalsOf(scope);
+        define(raw, key, value);
+        trigger([key], key);
     };
 
     const makeScope = (dataEl) => {
@@ -719,7 +728,7 @@
         }
 
         const outer = stateOf(closestScope(dataEl.parentElement)).proxy;
-        const base = baseOf(dataEl, outer);
+        const base = baseOf(dataEl, outer, constantsOf(dataEl));
         if (base === failed) {
             recordOf(dataEl).broken = true;
             return;
@@ -728,16 +737,14 @@
 
         recordOf(dataEl).proxy = proxyData;
 
-        attrs.forEach(({ name, value }) => {
+        const lets = attrs.flatMap(({ name, value }) => {
             const key = name.match(/^n-let-(.+)$/)?.[1];
-            if (!key || reserved(key, dataEl)) return;
+            return key && !reserved(key, dataEl) ? [{ key, name, value, taken: hasName(base, key) }] : [];
+        });
+        lets.forEach(({ key, name, value, taken }) => {
+            if (taken) return void console.error("[Nagi] data-* or n-scope already gave the scope this name:", key, dataEl);
             const result = value.trim() ? runWithEl(dataEl, () => evaluate(value, proxyData, proxyData, dataEl, name)) : undefined;
-            if (result === failed) return;
-            try {
-                if (!(key in base) || !Reflect.set(proxyData, key, result)) giveName(dataEl, key, result);
-            } catch (err) {
-                console.error("[Nagi] failed to set:", key, dataEl, "\n", err);
-            }
+            if (result !== failed) giveName(proxyData, key, result);
         });
     };
 
@@ -753,11 +760,6 @@
                 else if (field.inputEl.form === e.target) field.setVal();
             }),
         ), true);
-
-    const hasName = (raw, name) => {
-        for (let o = raw; o && o !== Object.prototype; o = Object.getPrototypeOf(o)) if (Object.hasOwn(o, name)) return true;
-        return false;
-    };
 
     const sameValue = (had, now) => {
         if (had === now) return true;
@@ -815,7 +817,7 @@
             group.members.delete(inputEl);
             formFields.delete(field);
         });
-        return () => (fresh ? giveName(scopeEl, name, read()) : setVal());
+        return () => (fresh ? giveName(proxyData, name, read()) : setVal());
     };
 
     const propOf = (obj, name) => {
