@@ -203,29 +203,75 @@ describe("n-scope objects", () => {
 });
 
 describe("data-* of the scope's element", () => {
-    it("are not names of the scope, so they hide no global", async () => {
+    it("are constants of the scope, named as in dataset", async () => {
         const page = await mount(`
-            <div n-scope="{ got: null }" data-model="post" data-location="here">
-                <button id="b" n-on-click="got = [typeof model, typeof location]"></button>
+            <div id="d" n-scope n-let-got="null" data-user-id="42" data-model="post">
+                <button id="b" n-on-click="got = [userId, model, this.userId]"></button>
             </div>
         `);
         page.$("#b").click();
-        expect([...page.scope("#b").got]).toEqual(["undefined", "object"]);
+        expect([...page.scope("#d").got]).toEqual(["42", "post", "42"]);
     });
 
-    it("are read with $el.dataset", async () => {
-        const page = await mount(`<div n-scope id="d" data-user-id="42" n-let-user="$el.dataset.userId"></div>`);
-        expect(page.scope("#d").user).toBe("42");
+    it("are found from inner scopes, and an inner name of the same name hides them", async () => {
+        const page = await mount(`
+            <div n-scope data-a="outer" data-b="outer">
+                <div id="i" n-scope n-let-got="null" data-b="inner">
+                    <button id="b" n-on-click="got = [a, b]"></button>
+                </div>
+            </div>
+        `);
+        page.$("#b").click();
+        expect([...page.scope("#i").got]).toEqual(["outer", "inner"]);
     });
 
-    it("gathers $dataset from every ancestor, past the scope", async () => {
+    it("are read by n-scope over the names of outer scopes, and by n-let-*", async () => {
+        const page = await mount(`
+            <div n-scope n-let-x="'outer'" n-let-z="'z'">
+                <div id="i" n-scope="{ got: x + z }" data-x="own" data-limit="3" n-let-limit-n="Number(limit)"></div>
+            </div>
+        `);
+        expect(page.scope("#i").got).toBe("ownz");
+        expect(page.scope("#i")["limit-n"]).toBe(3);
+    });
+
+    it("are not taken from elements without n-scope", async () => {
         const page = await mount(`
             <div data-outside="x">
-                <div n-scope n-let-got="null" data-in="y"><button id="b" n-on-click="got = $dataset()"></button></div>
+                <div id="d" n-scope n-let-got="null">
+                    <p data-inside="y"><button id="b" n-on-click="got = [typeof outside, typeof inside, $el.closest('p').dataset.inside]"></button></p>
+                </div>
             </div>
         `);
         page.$("#b").click();
-        expect({ ...page.scope("#b").got }).toEqual({ in: "y", outside: "x" });
+        expect([...page.scope("#d").got]).toEqual(["undefined", "undefined", "y"]);
+    });
+
+    it("keep the value they had when the scope was made", async () => {
+        const page = await mount(`<div id="d" n-scope data-x="a"><span id="s" n-bind-textcontent="x"></span></div>`);
+        page.$("#d").setAttribute("data-x", "b");
+        expect(page.scope("#d").x).toBe("a");
+        expect(page.$("#s").textContent).toBe("a");
+    });
+
+    it("throw on an assignment, from the scope or an inner one, and keep their value", async () => {
+        const page = await mount(`
+            <div id="d" n-scope n-let-got="[]" data-x="a">
+                <button id="b" n-on-click="try { x = 'b' } catch (err) { got = [...got, err.name] }"></button>
+                <div n-scope><button id="c" n-on-click="try { x = 'c' } catch (err) { got = [...got, err.name] }"></button></div>
+            </div>
+        `);
+        page.$("#b").click();
+        page.$("#c").click();
+        expect(page.scope("#d").x).toBe("a");
+        expect([...page.scope("#d").got]).toEqual(["TypeError", "TypeError"]);
+    });
+
+    it("log a name that n-scope or n-let-* gives again, and keep the first", async () => {
+        const page = await mount(`<div id="d" n-scope="{ v: 1, w: 1 }" data-v="data" n-let-w="2"></div>`);
+        const scope = page.scope("#d");
+        expect([scope.v, scope.w]).toEqual(["data", 1]);
+        expect(page.errors).toHaveLength(2);
     });
 });
 
@@ -270,21 +316,16 @@ describe("n-let-*", () => {
         expect(page.scope("#d").x).toBe("d");
     });
 
-    it("overrides n-scope of the same name", async () => {
-        const page = await mount(`<div id="d" n-scope="{ v: 1 }" n-let-v="v + 1"></div>`);
-        expect(page.scope("#d").v).toBe(2);
-    });
-
     it("keeps a name with a dash as written", async () => {
         const page = await mount(`<div n-scope id="d" n-let-is-open="true"></div>`);
         expect(page.scope("#d")["is-open"]).toBe(true);
     });
 
-    it("logs a value that does not make an expression, and keeps the value of the same name", async () => {
-        const page = await mount(`<div id="d" n-scope="{ v: 2 }" n-let-v="(" n-let-ok="() => v"></div>`);
+    it("logs a value that does not make an expression, and gives the scope no such name", async () => {
+        const page = await mount(`<div id="d" n-scope n-let-v="(" n-let-ok="1"></div>`);
         const scope = page.scope("#d");
-        expect(scope.v).toBe(2);
-        expect(scope.ok()).toBe(2);
+        expect("v" in scope).toBe(false);
+        expect(scope.ok).toBe(1);
         expect(page.errors).toHaveLength(1);
     });
 
@@ -310,23 +351,6 @@ describe("n-let-*", () => {
         );
         expect(page.scope("#d").n).toBe(1);
         expect(page.window.localStorage["_nagiProp-n"]).toBe("1");
-    });
-
-    it("tells the watchers started before an n-let-* that overrides a getter what it sets", async () => {
-        const page = await mount(
-            `<div n-scope="{ get v() { return 1 } }" id="d" n-let-start="$watch(() => { window.seen = v })" n-let-v="2"></div>`,
-        );
-        expect(page.scope("#d").v).toBe(2);
-        expect(page.window.seen).toBe(2);
-    });
-
-    it("logs an n-let-* whose setter throws, and sets up the rest of the page", async () => {
-        const page = await mount(`
-            <div n-scope="{ set v(x) { throw new Error('no') } }" n-let-v="1"></div>
-            <div n-scope n-let-y="2"><span id="s" n-bind-textcontent="y"></span></div>
-        `);
-        expect(page.$("#s").textContent).toBe("2");
-        expect(page.errors).toHaveLength(1);
     });
 
     it("defines a name for an n-let-* with no value", async () => {

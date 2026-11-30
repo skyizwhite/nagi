@@ -24,42 +24,16 @@ describe("$dispatch", () => {
     });
 });
 
-describe("$dataset", () => {
-    it("acts from the element whose handler calls an n-let function, reading its data-* and sending its request events to it", async () => {
+describe("helpers in an n-let function", () => {
+    it("act from the element whose handler calls it, sending its request events to it", async () => {
         const page = await mount(
-            `<ul n-scope n-let-remove="() => $delete('/items/' + $dataset().id)"><li data-id="7"><button id="b" n-on-click="remove()" n-on-fetchdone="this.done = true"></button></li></ul>`,
+            `<ul n-scope n-let-remove="() => $delete('/items/7')"><li><button id="b" n-on-click="remove()" n-on-fetchdone="this.done = true"></button></li></ul>`,
             { server: () => "" },
         );
         page.$("#b").click();
         await page.settle();
         expect(page.requests[0].url).toBe("http://localhost/items/7");
         expect(page.scope("#b").done).toBe(true);
-    });
-
-    it("$dataset merges data-* from the element up to the page, the nearest winning", async () => {
-        const page = await mount(`
-            <div data-a="outside">
-                <div n-scope="{ got: null }" data-a="scope" data-b="scope">
-                    <p data-b="p">
-                        <button id="b" data-c="button" n-on-click="got = $dataset()"></button>
-                    </p>
-                </div>
-            </div>
-        `);
-        page.$("#b").click();
-        expect({ ...page.scope("#b").got }).toEqual({ a: "scope", b: "p", c: "button" });
-    });
-
-    it("gives the scope's data-* from $dataset() after an await", async () => {
-        const page = await mount(
-            `<div n-scope="{}" data-from="scope">
-                <button id="b" n-on-click="await 0; $get('/x', $dataset())"></button>
-            </div>`,
-            { server: () => "" },
-        );
-        page.$("#b").click();
-        await page.settle();
-        expect(new URL(page.requests[0].url).searchParams.get("from")).toBe("scope");
     });
 });
 

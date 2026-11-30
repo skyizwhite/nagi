@@ -51,13 +51,13 @@ Makes a reactive scope from an object. Elements inside it can read and write its
 
 - The value can be any expression that gives an object, such as `n-scope="makeCart($el)"`. Write methods with method syntax (`inc() { this.n++ }`), not arrow functions, and reach the scope through `this`.
 - The scope is a copy of the object, getters and setters included. A method that changes the original object, as `inc() { state.n++ }` does, updates nothing; write `this.n++`.
-- The value can read the names of outer scopes and `$el`, but not the other helpers.
+- The value can read the element's [`data-*` constants](#data--attributes), the names of outer scopes and `$el`, but not the other helpers.
 - `n-scope` with no value makes an empty scope. If the value throws or gives no object, Nagi logs an error and leaves the element and what is inside it alone.
 - Scopes nest. Inner elements can use the names of outer scopes too, and assigning such a name changes it in the scope that has it.
 
 ### `n-let-<name>`
 
-Adds one name to the scope from an expression, which can use the names of outer scopes. Elements inside the scope read and write the name as any other.
+Adds one name to the scope from an expression, which can use the element's `data-*` constants, the names of `n-scope` and those of outer scopes. Elements inside the scope read and write the name as any other.
 
 ```html
 <div n-scope n-let-open="false" n-let-toggle="() => open = !open">
@@ -67,7 +67,7 @@ Adds one name to the scope from an expression, which can use the names of outer 
 ```
 
 - Write it on the element of `n-scope`; elsewhere Nagi logs an error and ignores it.
-- A name the `n-scope` object has too takes the value of `n-let-*`.
+- A name that `data-*` or `n-scope` already gives the scope logs an error, and the scope keeps the first.
 
 ### `n-bind-<property>`
 
@@ -173,7 +173,7 @@ What each field gives:
 - Values flow from the fields to the scope. Write the first value in the field's HTML. Assigning the name does not change the field.
 - A field whose value a binding sets, such as with `n-bind-value`, `n-bind-checked` or `n-bind-selected` on an option, is read again after each write, so its name follows, as in `<input name="slug" n-bind-value="slugify(title)">`. A binding that changes a field's own value as it is typed, such as one that upper-cases it, moves the cursor to the end; change such a value from `n-on-change`.
 - `n-form` needs a scope, on its element or around it.
-- The form owns the names of its fields: don't also define them in `n-scope` or `n-let-*`. Give each field of a scope its own name; only radios of one group, and checkboxes with a `value`, share one.
+- The form owns the names of its fields: don't also define them in `data-*`, `n-scope` or `n-let-*`. Give each field of a scope its own name; only radios of one group, and checkboxes with a `value`, share one.
 - A name keeps its value when its fields are swapped out. To send only the fields on the page, send the form rather than the scope.
 - A name like `first-name` is not a valid variable name; read it as `this['first-name']`, or use names like `firstName`.
 - For custom elements, use `n-on-*`, as in `n-on-input="this.date = $el.value"`.
@@ -184,22 +184,21 @@ Nagi leaves the element and everything inside it alone.
 
 ## `data-*` attributes
 
-Use `data-*` for constant values the server writes into the HTML. They are not names in the scope; read them with:
-
-- `$el.dataset.<name>`: the element's own
-- `$dataset()`: the element's and all its ancestors', the nearer ones winning
+Use `data-*` for values the server writes into the HTML. The `data-*` of an `n-scope` element are constants of its scope, named as in `dataset` (`data-row-url` is `rowUrl`). Expressions read them by name as any other, inner scopes included.
 
 ```html
-<body data-csrf="…">
-  <ul n-scope data-list="7">
-    <li data-item="42">
-      <button n-on-click="const { list, item, csrf } = $dataset(); $post('/move', { list, item, csrf })">Move</button>
-    </li>
-  </ul>
-</body>
+<ul n-scope data-csrf="…" data-move-url="/move">
+  <li n-scope data-item="42">
+    <button n-on-click="$post(moveUrl, { item, csrf })">Move</button>
+  </li>
+</ul>
 ```
 
-Pick the values a request needs from `$dataset()` rather than sending all of it.
+- Nagi reads them once, when it makes the scope. They are strings, and changing the attribute later does not change them.
+- Assigning one throws a `TypeError`.
+- `n-scope` can read them, so they can be passed to a function that makes the scope: `n-scope="makeMedia(mediaId)"`. `n-let-*` can read them too: `n-let-limit="Number(limit)"`.
+- `n-scope` or `n-let-*` giving a name a `data-*` of the element already gives logs an error, and the scope keeps the constant.
+- The `data-*` of other elements are not names. Read them with `$el.dataset.<name>`.
 
 ## Helpers
 
@@ -212,7 +211,6 @@ Every scope has these names. They are not sent with the scope. Names that start 
 | `$abort()` | Aborts every request of the scope, writes included, and drops the abortable debounces waiting in it |
 | `$fetching` | `true` while the scope has a request in flight |
 | `$refs` | The elements named by `n-ref`, in this scope and outer ones |
-| `$dataset()` | The `data-*` of the element and its ancestors |
 | `$dispatch(name, detail, options)` | Dispatches a bubbling event from the element. `options` are those of `CustomEvent` |
 | `$watch(fn)` | Runs `fn`, and again whenever a name it read changes |
 | `$debounce(fn, ms, options)` | Runs `fn` once calls have stopped for `ms` |
@@ -231,7 +229,7 @@ Every scope has these names. They are not sent with the scope. Names that start 
 A request sends only the data you pass:
 
 - **An object.** Arrays repeat the key, and files are sent as `FormData`. `null` and `undefined` are left out, so an empty number field is not sent.
-- **The scope, as `this`.** Its own names are sent, not those of outer scopes, nor Nagi's.
+- **The scope, as `this`.** Its own names are sent, not its `data-*` constants, nor those of outer scopes, nor Nagi's.
 - **A form, an element inside one, or a submit event**, to send the form's fields.
 - **`FormData`, `URLSearchParams` or a query string.**
 
@@ -241,7 +239,7 @@ A request sends only the data you pass:
 ```
 
 - GET, HEAD and DELETE put the data in the query string, without files (Nagi warns); other methods send it as the body.
-- Every request has an `n-request: true` header. Nagi sends no other header and no JSON body: it is made for a server of your own that answers with HTML. Send a CSRF token as data, as with `$dataset()` above. GET, HEAD and DELETE put it in the query string, so it shows in the URL.
+- Every request has an `n-request: true` header. Nagi sends no other header and no JSON body: it is made for a server of your own that answers with HTML. Send a CSRF token as data, as with `csrf` in [`data-*` attributes](#data--attributes). GET, HEAD and DELETE put it in the query string, so it shows in the URL.
 - The helpers return nothing: the response updates the page, and [events](#events) tell how it went.
 
 `options` can hold:

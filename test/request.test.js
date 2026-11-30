@@ -72,11 +72,11 @@ describe("what is sent", () => {
         expect(page.requests[0].url).toBe("http://localhost/x");
     });
 
-    it("sends no data-* unless passed, and sends what $dataset() gives when it is", async () => {
+    it("sends no data-* unless passed, and sends the constant of one it is passed", async () => {
         const page = await mount(
             `<div n-scope="{}" data-from-scope="s">
                 <button id="a" data-from-button="b" n-on-click="$get('/x')"></button>
-                <button id="b" data-from-button="b" n-on-click="$get('/y', $dataset())"></button>
+                <button id="b" data-from-button="b" n-on-click="$get('/y', { fromScope, fromButton: $el.dataset.fromButton })"></button>
             </div>`,
             { server: () => "" },
         );
@@ -87,6 +87,16 @@ describe("what is sent", () => {
         const query = new URL(page.requests[1].url).searchParams;
         expect(query.get("fromScope")).toBe("s");
         expect(query.get("fromButton")).toBe("b");
+    });
+
+    it("sends the scope without its data-* constants", async () => {
+        const page = await mount(
+            `<div n-scope="{ q: 'a' }" data-csrf="t"><button id="b" n-on-click="$get('/s', this)"></button></div>`,
+            { server: () => "" },
+        );
+        page.$("#b").click();
+        await page.settle();
+        expect(page.requests[0].url).toBe("http://localhost/s?q=a");
     });
 
     it("lets the call's data win over the scope's", async () => {
@@ -107,26 +117,6 @@ describe("what is sent", () => {
         await page.settle();
         expect(page.scope("#b").count).toBe(1);
         expect(page.requests[0].body).toBe("count=1");
-    });
-
-    it("sends the scope's current value of a data-* it is passed", async () => {
-        const page = await mount(
-            `<div n-scope data-page="1"><button id="b" n-on-click="page = '2'; $get('/list', { page })"></button></div>`,
-            { server: () => "" },
-        );
-        page.$("#b").click();
-        await page.settle();
-        expect(new URL(page.requests[0].url).searchParams.get("page")).toBe("2");
-    });
-
-    it("sends a closer element's data-* over the scope's from $dataset()", async () => {
-        const page = await mount(
-            `<div n-scope data-id="0"><button id="b" data-id="5" n-on-click="$get('/row', $dataset())"></button></div>`,
-            { server: () => "" },
-        );
-        page.$("#b").click();
-        await page.settle();
-        expect(new URL(page.requests[0].url).searchParams.get("id")).toBe("5");
     });
 
     it("repeats the key for each item of an array, and leaves out null and undefined", async () => {

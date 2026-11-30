@@ -479,17 +479,17 @@ describe("debounce", () => {
 describe("helpers after an await", () => {
     const tick = "await new Promise((resolve) => setTimeout(resolve))";
 
-    it("dispatches from the handler's element and reads its data-* after an await", async () => {
+    it("dispatches from the handler's element after an await", async () => {
         const page = await mount(`
             <ul id="u" n-scope="{ got: [] }">
-                <li data-id="7" n-on-done="got = [...got, 'li']">
-                    <button id="b" n-on-click="${tick}; got = [...got, $dataset().id]; $dispatch('done')"></button>
+                <li n-on-done="got = [...got, 'li']">
+                    <button id="b" n-on-click="${tick}; got = [...got, 'b']; $dispatch('done')"></button>
                 </li>
             </ul>
         `);
         page.$("#b").click();
         await later(20);
-        expect(page.scope("#u").got).toEqual(["7", "li"]);
+        expect(page.scope("#u").got).toEqual(["b", "li"]);
     });
 
     it("sends the fetch events of a request made after an await from the handler's element", async () => {
@@ -559,26 +559,15 @@ describe("helpers after an await", () => {
         expect(scope.runs).toBe(1);
     });
 
-    it("reads the data-* of an element destroyed after it left the page", async () => {
-        const page = await mount(`
-            <div id="d" n-scope="{ got: '' }">
-                <ul><li id="row" data-id="7"><button n-on-destroy="got = $dataset().id"></button></li></ul>
-            </div>
-        `);
-        const row = page.$("#row");
-        row.remove();
-        page.window.nagi.destroy(row);
-        expect(page.scope("#d").got).toBe("7");
-    });
-
     it("acts from a bind's element after the await of its promise", async () => {
         const page = await mount(`
-            <div id="d" n-scope>
-                <p data-id="9"><span id="s" n-bind-textcontent="(async () => { ${tick}; return $dataset().id })()"></span></p>
+            <div id="d" n-scope="{ got: '' }">
+                <p n-on-done="got = 'p'"><span id="s" n-bind-textcontent="(async () => { ${tick}; $dispatch('done'); return 'ok' })()"></span></p>
             </div>
         `);
         await later(20);
-        expect(page.$("#s").textContent).toBe("9");
+        expect(page.$("#s").textContent).toBe("ok");
+        expect(page.scope("#d").got).toBe("p");
     });
 
     it("gives the same helper each time it is read", async () => {
