@@ -657,7 +657,7 @@
                     d.configurable = true;
                     if ("value" in d) d.writable = true;
                 });
-                Object.entries(constants).forEach(([key, value]) => (descriptors[key] = { value, writable: false, enumerable: true, configurable: true }));
+                Object.entries(constants).forEach(([key, value]) => (descriptors[key] = { value, writable: false, enumerable: false, configurable: true }));
                 return Object.create(Object.getPrototypeOf(made), descriptors);
             }
             if (made !== failed) console.error("[Nagi] n-scope must give an object, so Nagi leaves the element alone:", base, dataEl);

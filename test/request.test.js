@@ -89,6 +89,16 @@ describe("what is sent", () => {
         expect(query.get("fromButton")).toBe("b");
     });
 
+    it("sends the scope without its data-* constants", async () => {
+        const page = await mount(
+            `<div n-scope="{ q: 'a' }" data-csrf="t"><button id="b" n-on-click="$get('/s', this)"></button></div>`,
+            { server: () => "" },
+        );
+        page.$("#b").click();
+        await page.settle();
+        expect(page.requests[0].url).toBe("http://localhost/s?q=a");
+    });
+
     it("lets the call's data win over the scope's", async () => {
         const page = await mount(button(`$get('/x', { name: 'call' })`, "{ name: 'scope' }"), { server: () => "" });
         page.$("#b").click();

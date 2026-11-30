@@ -229,7 +229,7 @@ Every scope has these names. They are not sent with the scope. Names that start 
 A request sends only the data you pass:
 
 - **An object.** Arrays repeat the key, and files are sent as `FormData`. `null` and `undefined` are left out, so an empty number field is not sent.
-- **The scope, as `this`.** Its own names are sent, not those of outer scopes, nor Nagi's.
+- **The scope, as `this`.** Its own names are sent, not its `data-*` constants, nor those of outer scopes, nor Nagi's.
 - **A form, an element inside one, or a submit event**, to send the form's fields.
 - **`FormData`, `URLSearchParams` or a query string.**
 
