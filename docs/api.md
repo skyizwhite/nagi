@@ -173,7 +173,7 @@ What each field gives:
 - Values flow from the fields to the scope. Write the first value in the field's HTML. Assigning the name does not change the field.
 - A field whose value a binding sets, such as with `n-bind-value`, `n-bind-checked` or `n-bind-selected` on an option, is read again after each write, so its name follows, as in `<input name="slug" n-bind-value="slugify(title)">`. A binding that changes a field's own value as it is typed, such as one that upper-cases it, moves the cursor to the end; change such a value from `n-on-change`.
 - `n-form` needs a scope, on its element or around it.
-- The form owns the names of its fields: don't also define them in `n-scope` or `n-let-*`. Give each field of a scope its own name; only radios of one group, and checkboxes with a `value`, share one.
+- The form owns the names of its fields: don't also define them in `data-*`, `n-scope` or `n-let-*`. Give each field of a scope its own name; only radios of one group, and checkboxes with a `value`, share one.
 - A name keeps its value when its fields are swapped out. To send only the fields on the page, send the form rather than the scope.
 - A name like `first-name` is not a valid variable name; read it as `this['first-name']`, or use names like `firstName`.
 - For custom elements, use `n-on-*`, as in `n-on-input="this.date = $el.value"`.
