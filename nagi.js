@@ -36,9 +36,9 @@
 
     const noNames = Object.freeze(Object.create(null));
 
-    const evaluate = (expression, data, thisArg, el, name, bound = false, own = noNames) => {
+    const evaluate = (expression, data, thisArg, el, name, bound = false, elementNames = noNames) => {
         try {
-            return new Function("__nagi", "__data", "__own", `with(__nagi) with(__data) with(__own) {return (${expression}\n)}`).call(thisArg, layerOf(data, el, bound && name), data, own);
+            return new Function("__nagi", "__data", "__element", `with(__nagi) with(__data) with(__element) {return (${expression}\n)}`).call(thisArg, layerOf(data, el, bound && name), data, elementNames);
         } catch (err) {
             console.error("[Nagi] failed to evaluate:", expression, "\n", err, "in", el ?? "the page", ...(name ? [name] : []));
             return failed;
@@ -642,10 +642,12 @@
 
     const constantsOf = (el) => Object.fromEntries(Object.entries(el.dataset).filter(([key]) => !reserved(key, el)));
 
-    const ownNames = (el) => {
+    const camelCase = (name) => name.replace(/-(\w)/g, (_, c) => c.toUpperCase());
+
+    const constantsOfElement = (el, written) => {
         const constants = Object.assign(Object.create(null), constantsOf(el));
+        written.forEach((key) => delete constants[key]);
         return new Proxy(constants, {
-            has: (obj, key) => typeof key === "string" && Object.hasOwn(obj, key),
             set: (_, key) => {
                 throw new TypeError(`[Nagi] cannot assign to a constant: ${String(key)}`);
             },
@@ -869,7 +871,7 @@
         const inner = !sub || keyed ? sub : propOf(bindEl[main], sub);
         if (!main || inner === undefined) return console.error("[Nagi] no such property:", name, bindEl);
 
-        const camelSub = sub.replace(/-(\w)/g, (_, c) => c.toUpperCase());
+        const camelSub = camelCase(sub);
         if (main === "style" && sub && !sub.startsWith("--") && !(sub in bindEl.style) && !(camelSub in bindEl.style))
             console.warn("[Nagi] the style has no such property:", name, bindEl);
         if (!(sub && keyed) && !(sub ? writable(bindEl[main], inner) : writable(bindEl, main)))
@@ -1005,9 +1007,10 @@
             recordOf(bindEl).bound = true;
 
             const proxyData = getClosestProxy(bindEl);
-            const own = stateOf(bindEl).proxy ? noNames : ownNames(bindEl);
+            const written = entries.flatMap(({ key }) => (key.startsWith("dataset.") ? [camelCase(key.slice(8))] : []));
+            const elementNames = stateOf(bindEl).proxy ? noNames : constantsOfElement(bindEl, written);
             const made = entries.flatMap((entry) => {
-                const fn = evaluate(entry.source, proxyData, proxyData, bindEl, entry.name, true, own);
+                const fn = evaluate(entry.source, proxyData, proxyData, bindEl, entry.name, true, elementNames);
                 return fn === failed ? [] : [{ ...entry, fn }];
             });
 

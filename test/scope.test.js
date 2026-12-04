@@ -326,6 +326,48 @@ describe("data-* of an element without n-scope", () => {
         expect(page.scope("#d").got).toBe("a");
     });
 
+    it("leave out a data-* the element writes itself with n-bind-dataset", async () => {
+        const page = await mount(`
+            <div id="d" n-scope n-let-state="'closed'">
+                <div id="p" data-state="closed" data-row-key="k" n-bind-dataset.state="state" n-bind-dataset.row-key="state" n-bind-hidden="state !== 'open'"></div>
+                <button id="b" n-on-click="state = 'open'"></button>
+            </div>
+        `);
+        page.$("#b").click();
+        expect(page.$("#p").dataset.state).toBe("open");
+        expect(page.$("#p").dataset.rowKey).toBe("open");
+        expect(page.$("#p").hidden).toBe(false);
+    });
+
+    it("log a name of Nagi's own once, and keep the helper", async () => {
+        const page = await mount(`
+            <div id="d" n-scope n-let-got="null">
+                <button id="b" data-$get="x" n-on-click="got = typeof $get"></button>
+            </div>
+        `);
+        page.$("#b").click();
+        expect(page.scope("#d").got).toBe("function");
+        expect(page.errors).toHaveLength(1);
+    });
+
+    it("are not read again on an element that is itself a scope", async () => {
+        const page = await mount(`<div id="d" n-scope n-let-got="null" data-$x="1" data-y="own" n-on-click="got = y"></div>`);
+        page.$("#d").click();
+        expect(page.scope("#d").got).toBe("own");
+        expect(page.errors).toHaveLength(1);
+    });
+
+    it("hide a field's name of the scope, which this still reads", async () => {
+        const page = await mount(`
+            <form id="f" n-scope n-form n-let-got="null">
+                <input name="q" value="field">
+                <button id="b" type="button" data-q="own" n-on-click="got = [q, this.q]"></button>
+            </form>
+        `);
+        page.$("#b").click();
+        expect([...page.scope("#f").got]).toEqual(["own", "field"]);
+    });
+
     it("throw on an assignment, and keep their value", async () => {
         const page = await mount(`
             <div id="d" n-scope n-let-got="[]">

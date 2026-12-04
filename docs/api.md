@@ -188,7 +188,7 @@ Nagi leaves the element and everything inside it alone.
 Use `data-*` for values the server writes into the HTML. They are constants, named as in `dataset` (`data-row-url` is `rowUrl`), and expressions read them by name:
 
 - The `data-*` of an `n-scope` element are constants of its scope. Expressions read them as any other name of the scope, inner scopes included.
-- The `data-*` of any other element are constants of its own `n-bind-*` and `n-on-*`. The element does not become a scope: its requests, `$refs` and `this` are those of the scope around it. Its constants hide names of the scopes of the same name.
+- The `data-*` of any other element are constants of its own `n-bind-*` and `n-on-*`, except one it writes itself with `n-bind-dataset.<name>`. The element does not become a scope: its requests, `$refs` and `this` are those of the scope around it. Its constants hide names of the scopes of the same name, a field's included.
 
 ```html
 <ul n-scope data-csrf="…">
@@ -205,7 +205,7 @@ Use `data-*` for values the server writes into the HTML. They are constants, nam
 
 ## Helpers
 
-Every scope has these names. They are not sent with the scope. Names that start with `$` are Nagi's: defining one in `n-scope`, `n-let-*` or as a field name logs an error and leaves it out. Don't assign them.
+Every scope has these names. They are not sent with the scope. Names that start with `$` are Nagi's: defining one in `data-*`, `n-scope`, `n-let-*` or as a field name logs an error and leaves it out. Don't assign them.
 
 | Helper | Description |
 |---|---|
