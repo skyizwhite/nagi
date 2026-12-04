@@ -34,9 +34,11 @@
 
     const define = (obj, key, value) => Object.defineProperty(obj, key, { value, writable: true, enumerable: true, configurable: true });
 
-    const evaluate = (expression, data, thisArg, el, name, bound = false) => {
+    const noNames = Object.freeze(Object.create(null));
+
+    const evaluate = (expression, data, thisArg, el, name, bound = false, own = noNames) => {
         try {
-            return new Function("__nagi", "__data", `with(__nagi) with(__data) {return (${expression}\n)}`).call(thisArg, layerOf(data, el, bound && name), data);
+            return new Function("__nagi", "__data", "__own", `with(__nagi) with(__data) with(__own) {return (${expression}\n)}`).call(thisArg, layerOf(data, el, bound && name), data, own);
         } catch (err) {
             console.error("[Nagi] failed to evaluate:", expression, "\n", err, "in", el ?? "the page", ...(name ? [name] : []));
             return failed;
@@ -640,6 +642,16 @@
 
     const constantsOf = (el) => Object.fromEntries(Object.entries(el.dataset).filter(([key]) => !reserved(key, el)));
 
+    const ownNames = (el) => {
+        const constants = Object.assign(Object.create(null), constantsOf(el));
+        return new Proxy(constants, {
+            has: (obj, key) => typeof key === "string" && Object.hasOwn(obj, key),
+            set: (_, key) => {
+                throw new TypeError(`[Nagi] cannot assign to a constant: ${String(key)}`);
+            },
+        });
+    };
+
     const baseOf = (dataEl, outer, constants) => {
         const base = dataEl.getAttribute("n-scope")?.trim();
         const made = base ? runWithEl(dataEl, () => withNames(constants, outer, (names) => evaluate(base, names, Object.freeze({}), dataEl, "n-scope"))) : {};
@@ -993,8 +1005,9 @@
             recordOf(bindEl).bound = true;
 
             const proxyData = getClosestProxy(bindEl);
+            const own = stateOf(bindEl).proxy ? noNames : ownNames(bindEl);
             const made = entries.flatMap((entry) => {
-                const fn = evaluate(entry.source, proxyData, proxyData, bindEl, entry.name, true);
+                const fn = evaluate(entry.source, proxyData, proxyData, bindEl, entry.name, true, own);
                 return fn === failed ? [] : [{ ...entry, fn }];
             });
 

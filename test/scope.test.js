@@ -235,7 +235,7 @@ describe("data-* of the scope's element", () => {
         expect(page.scope("#i")["limit-n"]).toBe(3);
     });
 
-    it("are not taken from elements without n-scope", async () => {
+    it("are not taken from other elements without n-scope", async () => {
         const page = await mount(`
             <div data-outside="x">
                 <div id="d" n-scope n-let-got="null">
@@ -272,6 +272,68 @@ describe("data-* of the scope's element", () => {
         const scope = page.scope("#d");
         expect([scope.v, scope.w]).toEqual(["data", 1]);
         expect(page.errors).toHaveLength(2);
+    });
+});
+
+describe("data-* of an element without n-scope", () => {
+    it("are names in its own n-on-* and n-bind-*, named as in dataset", async () => {
+        const page = await mount(`
+            <div id="d" n-scope n-let-got="null">
+                <button id="b" data-user-id="42" n-on-click="got = userId"></button>
+                <span id="s" data-label="hi" n-bind-textcontent="label"></span>
+            </div>
+        `);
+        page.$("#b").click();
+        expect(page.scope("#d").got).toBe("42");
+        expect(page.$("#s").textContent).toBe("hi");
+    });
+
+    it("hide the scope's names of the same name, which are found as before", async () => {
+        const page = await mount(`
+            <div id="d" n-scope n-let-got="null" n-let-y="'scope'" data-x="scope">
+                <button id="b" data-x="own" n-on-click="got = [x, y, this.x]"></button>
+            </div>
+        `);
+        page.$("#b").click();
+        expect([...page.scope("#d").got]).toEqual(["own", "scope", "scope"]);
+    });
+
+    it("leave the element in the scope around it", async () => {
+        const page = await mount(`
+            <div id="d" n-scope n-let-got="null">
+                <button id="b" data-x="own" n-on-click="got = this === nagi.scope($el.parentElement)"><i n-ref="mark"></i></button>
+            </div>
+        `);
+        page.$("#b").click();
+        expect(page.scope("#d").got).toBe(true);
+        expect(page.scope("#b")).toBe(page.scope("#d"));
+        expect(page.scope("#d").$refs.mark).toBe(page.$("i"));
+    });
+
+    it("are read where no scope is around the element", async () => {
+        const page = await mount(`<span id="s" data-label="alone" n-bind-textcontent="label"></span>`);
+        expect(page.$("#s").textContent).toBe("alone");
+    });
+
+    it("keep the value they had when the element was set up", async () => {
+        const page = await mount(`
+            <div id="d" n-scope n-let-got="null">
+                <button id="b" data-x="a" n-on-click="got = x"></button>
+            </div>
+        `);
+        page.$("#b").setAttribute("data-x", "b");
+        page.$("#b").click();
+        expect(page.scope("#d").got).toBe("a");
+    });
+
+    it("throw on an assignment, and keep their value", async () => {
+        const page = await mount(`
+            <div id="d" n-scope n-let-got="[]">
+                <button id="b" data-x="a" n-on-click="try { x = 'b' } catch (err) { got = [...got, err.name] } got = [...got, x]"></button>
+            </div>
+        `);
+        page.$("#b").click();
+        expect([...page.scope("#d").got]).toEqual(["TypeError", "a"]);
     });
 });
 

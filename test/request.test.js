@@ -605,6 +605,49 @@ describe("reads and writes", () => {
     });
 });
 
+describe("requests of an element read by its own data-*", () => {
+    it("go from the scope around it, so one element's read cuts off another's", async () => {
+        const answers = [];
+        const page = await mount(
+            `<div n-scope>
+                <a id="a" data-get-url="/a" n-on-click="$get(getUrl)"></a>
+                <a id="b" data-get-url="/b" n-on-click="$get(getUrl)"></a>
+            </div>
+            <div id="target">old</div>`,
+            { server: () => new Promise((resolve) => answers.push(resolve)) },
+        );
+        const signals = [];
+        const fetch = page.window.fetch;
+        page.window.fetch = (url, opts) => {
+            signals.push(opts.signal);
+            return fetch(url, opts);
+        };
+        page.$("#a").click();
+        page.$("#b").click();
+        expect(page.requests.map((r) => new URL(r.url).pathname)).toEqual(["/a", "/b"]);
+        expect(signals.map((s) => s.aborted)).toEqual([true, false]);
+        answers[1](`<div id="target">b</div>`);
+        await page.settle();
+        expect(page.$("#target").textContent).toBe("b");
+    });
+
+    it("and the same write from two elements is sent once", async () => {
+        const answers = [];
+        const page = await mount(
+            `<div n-scope>
+                <button id="a" data-post-url="/save" n-on-click="$post(postUrl, { q: 1 })"></button>
+                <button id="b" data-post-url="/save" n-on-click="$post(postUrl, { q: 1 })"></button>
+            </div>`,
+            { server: () => new Promise((resolve) => answers.push(resolve)) },
+        );
+        page.$("#a").click();
+        page.$("#b").click();
+        expect(page.requests.filter((r) => r.method === "POST")).toHaveLength(1);
+        answers[0]("");
+        await page.settle();
+    });
+});
+
 describe("dedupe", () => {
     const mountWrites = (answers) =>
         mount(

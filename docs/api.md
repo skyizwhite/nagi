@@ -18,6 +18,7 @@ Every attribute, helper, event and option of Nagi, with the rules to know. For a
 The values of `n-let-*`, `n-bind-*` and `n-on-*` are plain JavaScript. In them:
 
 - the names of the scope, and of the scopes around it, are variables;
+- in `n-bind-*` and `n-on-*`, so are the element's own [`data-*`](#data--attributes), before the names of the scopes;
 - `this` is the scope;
 - `$el` is the element;
 - in `n-on-*`, `e` is the event.
@@ -184,21 +185,23 @@ Nagi leaves the element and everything inside it alone.
 
 ## `data-*` attributes
 
-Use `data-*` for values the server writes into the HTML. The `data-*` of an `n-scope` element are constants of its scope, named as in `dataset` (`data-row-url` is `rowUrl`). Expressions read them by name as any other, inner scopes included.
+Use `data-*` for values the server writes into the HTML. They are constants, named as in `dataset` (`data-row-url` is `rowUrl`), and expressions read them by name:
+
+- The `data-*` of an `n-scope` element are constants of its scope. Expressions read them as any other name of the scope, inner scopes included.
+- The `data-*` of any other element are constants of its own `n-bind-*` and `n-on-*`. The element does not become a scope: its requests, `$refs` and `this` are those of the scope around it. Its constants hide names of the scopes of the same name.
 
 ```html
-<ul n-scope data-csrf="…" data-move-url="/move">
-  <li n-scope data-item="42">
-    <button n-on-click="$post(moveUrl, { item, csrf })">Move</button>
-  </li>
+<ul n-scope data-csrf="…">
+  <li><button data-move-url="/items/42/move" n-on-click="$post(moveUrl, { csrf })">Move</button></li>
+  <li><button data-move-url="/items/43/move" n-on-click="$post(moveUrl, { csrf })">Move</button></li>
 </ul>
 ```
 
-- Nagi reads them once, when it makes the scope. They are strings, and changing the attribute later does not change them.
+- Nagi reads them once, when it makes the scope or sets up the element. They are strings, and changing the attribute later does not change them.
 - Assigning one throws a `TypeError`.
-- `n-scope` can read them, so they can be passed to a function that makes the scope: `n-scope="makeMedia(mediaId)"`. `n-let-*` can read them too: `n-let-limit="Number(limit)"`.
+- `n-scope` can read the constants of its element, so they can be passed to a function that makes the scope: `n-scope="makeMedia(mediaId)"`. `n-let-*` can read them too: `n-let-limit="Number(limit)"`.
 - `n-scope` or `n-let-*` giving a name a `data-*` of the element already gives logs an error, and the scope keeps the constant.
-- The `data-*` of other elements are not names. Read them with `$el.dataset.<name>`.
+- The `data-*` of other elements, such as a parent without `n-scope`, are not names. Read them with `$el.dataset.<name>` or `$el.closest(…)`.
 
 ## Helpers
 
@@ -235,7 +238,7 @@ A request sends only the data you pass:
 
 ```html
 <button n-on-click="$delete(`/items/${id}`)">Delete</button>
-<button n-on-click="$get('/items', { page: $el.dataset.page })" data-page="2">More</button>
+<button data-page="2" n-on-click="$get('/items', { page })">More</button>
 ```
 
 - GET, HEAD and DELETE put the data in the query string, without files (Nagi warns); other methods send it as the body.
