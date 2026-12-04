@@ -34,9 +34,11 @@
 
     const define = (obj, key, value) => Object.defineProperty(obj, key, { value, writable: true, enumerable: true, configurable: true });
 
-    const evaluate = (expression, data, thisArg, el, name, bound = false) => {
+    const noNames = Object.freeze(Object.create(null));
+
+    const evaluate = (expression, data, thisArg, el, name, bound = false, elementNames = noNames) => {
         try {
-            return new Function("__nagi", "__data", `with(__nagi) with(__data) {return (${expression}\n)}`).call(thisArg, layerOf(data, el, bound && name), data);
+            return new Function("__nagi", "__data", "__element", `with(__nagi) with(__data) with(__element) {return (${expression}\n)}`).call(thisArg, layerOf(data, el, bound && name), data, elementNames);
         } catch (err) {
             console.error("[Nagi] failed to evaluate:", expression, "\n", err, "in", el ?? "the page", ...(name ? [name] : []));
             return failed;
@@ -640,6 +642,18 @@
 
     const constantsOf = (el) => Object.fromEntries(Object.entries(el.dataset).filter(([key]) => !reserved(key, el)));
 
+    const camelCase = (name) => name.replace(/-(\w)/g, (_, c) => c.toUpperCase());
+
+    const constantsOfElement = (el, written) => {
+        const constants = Object.assign(Object.create(null), constantsOf(el));
+        written.forEach((key) => delete constants[key]);
+        return new Proxy(constants, {
+            set: (_, key) => {
+                throw new TypeError(`[Nagi] cannot assign to a constant: ${String(key)}`);
+            },
+        });
+    };
+
     const baseOf = (dataEl, outer, constants) => {
         const base = dataEl.getAttribute("n-scope")?.trim();
         const made = base ? runWithEl(dataEl, () => withNames(constants, outer, (names) => evaluate(base, names, Object.freeze({}), dataEl, "n-scope"))) : {};
@@ -857,7 +871,7 @@
         const inner = !sub || keyed ? sub : propOf(bindEl[main], sub);
         if (!main || inner === undefined) return console.error("[Nagi] no such property:", name, bindEl);
 
-        const camelSub = sub.replace(/-(\w)/g, (_, c) => c.toUpperCase());
+        const camelSub = camelCase(sub);
         if (main === "style" && sub && !sub.startsWith("--") && !(sub in bindEl.style) && !(camelSub in bindEl.style))
             console.warn("[Nagi] the style has no such property:", name, bindEl);
         if (!(sub && keyed) && !(sub ? writable(bindEl[main], inner) : writable(bindEl, main)))
@@ -993,8 +1007,10 @@
             recordOf(bindEl).bound = true;
 
             const proxyData = getClosestProxy(bindEl);
+            const written = entries.flatMap(({ key }) => (key.startsWith("dataset.") ? [camelCase(key.slice(8))] : []));
+            const elementNames = stateOf(bindEl).proxy ? noNames : constantsOfElement(bindEl, written);
             const made = entries.flatMap((entry) => {
-                const fn = evaluate(entry.source, proxyData, proxyData, bindEl, entry.name, true);
+                const fn = evaluate(entry.source, proxyData, proxyData, bindEl, entry.name, true, elementNames);
                 return fn === failed ? [] : [{ ...entry, fn }];
             });
 
