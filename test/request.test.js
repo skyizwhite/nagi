@@ -438,6 +438,141 @@ describe("URLs and methods", () => {
     });
 });
 
+describe("$submit", () => {
+    const submit = async (html, submitter) => {
+        const page = await mount(html, { server: () => "" });
+        const init = { cancelable: true, ...(submitter ? { submitter: page.$(submitter) } : {}) };
+        page.$("#f").dispatchEvent(new page.window.SubmitEvent("submit", init));
+        await page.settle();
+        return page;
+    };
+
+    it("sends a form to its action with its method and the n-request header", async () => {
+        const page = await submit(
+            `<form id="f" n-scope action="/save" method="post" n-on-submit.prevent="$submit(e)"><input name="t" value="Hi"></form>`,
+        );
+        const [request] = page.requests;
+        expect(request.method).toBe("POST");
+        expect(request.url).toBe("http://localhost/save");
+        expect(request.headers["n-request"]).toBe("true");
+        expect(request.body).toEqual([["t", "Hi"]]);
+    });
+
+    it("takes the formaction and formmethod of the submitter before the form's, and sends the submitter", async () => {
+        const page = await submit(
+            `<form id="f" n-scope action="/save" method="post" n-on-submit.prevent="$submit(e)">
+                <input name="t" value="Hi">
+                <button id="find" name="op" value="find" formaction="/find" formmethod="get">Find</button>
+            </form>`,
+            "#find",
+        );
+        const [request] = page.requests;
+        expect(request.method).toBe("GET");
+        expect(request.url).toBe("http://localhost/find?t=Hi&op=find");
+    });
+
+    it("sends with GET a method other than post, as a browser does, whatever its case", async () => {
+        const page = await mount(
+            `<form n-scope action="/x" method="PUT"><button id="a" type="button" n-on-click="$submit($el)"></button></form>
+            <form n-scope action="/y" method="Post"><button id="b" type="button" n-on-click="$submit($el)"></button></form>`,
+            { server: () => "" },
+        );
+        page.$("#a").click();
+        page.$("#b").click();
+        await page.settle();
+        expect(page.requests.map((r) => [r.method, r.url])).toEqual([["GET", "http://localhost/x"], ["POST", "http://localhost/y"]]);
+    });
+
+    it("sends to the page's URL for an empty formaction, before the form's action", async () => {
+        const page = await submit(
+            `<form id="f" n-scope action="/save" method="post" n-on-submit.prevent="$submit(e)"><button id="b" formaction="">Go</button></form>`,
+            "#b",
+        );
+        expect(page.requests[0].url).toBe("http://localhost/");
+    });
+
+    it("takes the form's action and method when the submitter has none", async () => {
+        const page = await submit(
+            `<form id="f" n-scope action="/save" method="post" n-on-submit.prevent="$submit(e)">
+                <button id="b" name="op" value="save">Save</button>
+            </form>`,
+            "#b",
+        );
+        expect([page.requests[0].method, page.requests[0].url]).toEqual(["POST", "http://localhost/save"]);
+        expect(page.requests[0].body).toEqual([["op", "save"]]);
+    });
+
+    it("sends a form with neither to the page's URL with GET, as a browser does", async () => {
+        const page = await submit(`<form id="f" n-scope n-on-submit.prevent="$submit(e)"><input name="q" value="a"></form>`);
+        expect([page.requests[0].method, page.requests[0].url]).toEqual(["GET", "http://localhost/?q=a"]);
+    });
+
+    it("puts the fields of a GET form in place of the query of its action", async () => {
+        const page = await submit(
+            `<form id="f" n-scope action="/list?page=2#top" method="get" n-on-submit.prevent="$submit(e)"><input name="q" value="a"></form>`,
+        );
+        expect(page.requests[0].url).toBe("http://localhost/list?q=a#top");
+    });
+
+    it("resolves a relative action against the document's base", async () => {
+        const page = await submit(
+            `<base href="/api/"><form id="f" n-scope action="items" method="post" n-on-submit.prevent="$submit(e)"></form>`,
+        );
+        expect(page.requests[0].url).toBe("http://localhost/api/items");
+    });
+
+    it("sends the form an element is in, a button passed as the submitter", async () => {
+        const page = await mount(
+            `<form n-scope action="/save" method="post">
+                <input name="q" value="hi">
+                <button id="b" type="button" name="op" value="copy" formaction="/copy" n-on-click="$submit($el)"></button>
+                <button id="c" type="button" n-on-click="$submit($el.form)"></button>
+            </form>`,
+            { server: () => "" },
+        );
+        page.$("#b").click();
+        page.$("#c").click();
+        await page.settle();
+        expect(page.requests.map((r) => [r.method, r.url, r.body])).toEqual([
+            ["POST", "http://localhost/copy", [["q", "hi"], ["op", "copy"]]],
+            ["POST", "http://localhost/save", [["q", "hi"]]],
+        ]);
+    });
+
+    it("passes the options on, as the other helpers do", async () => {
+        const page = await submit(
+            `<form id="f" n-scope action="/save" method="post" n-on-submit.prevent="$submit(e, { dedupe: false }); $submit(e, { dedupe: false })"></form>`,
+        );
+        expect(page.requests).toHaveLength(2);
+    });
+
+    it("swaps the response in, as the other helpers do", async () => {
+        const page = await mount(
+            `<form id="f" n-scope action="/save" method="post" n-on-submit.prevent="$submit(e)"></form><p id="out">old</p>`,
+            { server: () => `<p id="out">new</p>` },
+        );
+        page.$("#f").dispatchEvent(new page.window.Event("submit", { cancelable: true }));
+        await page.settle();
+        expect(page.$("#out").textContent).toBe("new");
+    });
+
+    it("warns and sends nothing for something in no form, or a form whose method is dialog", async () => {
+        const page = await mount(
+            `<div n-scope><button id="b" n-on-click="$submit($el); $submit({ a: 1 })"></button></div>
+            <form id="f" n-scope method="dialog" n-on-submit.prevent="$submit(e)"></form>`,
+        );
+        page.$("#b").click();
+        page.$("#f").dispatchEvent(new page.window.Event("submit", { cancelable: true }));
+        await page.settle();
+        expect(page.requests).toEqual([]);
+        expect(page.warnings.map(([message]) => message)).toEqual([
+            "[Nagi] no form to submit for:",
+            "[Nagi] no form to submit for:",
+            "[Nagi] a form whose method is dialog sends no request:",
+        ]);
+    });
+});
+
 describe("reads and writes", () => {
     const mountWrites = (answers) =>
         mount(

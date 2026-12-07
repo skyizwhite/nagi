@@ -220,7 +220,7 @@
         return run;
     };
 
-    const helperNames = new Set(["$fetching", "$refs", "$get", "$post", "$put", "$patch", "$delete", "$fetch", "$abort", "$watch", "$dispatch", "$debounce", "$persist"]);
+    const helperNames = new Set(["$fetching", "$refs", "$get", "$post", "$put", "$patch", "$delete", "$fetch", "$submit", "$abort", "$watch", "$dispatch", "$debounce", "$persist"]);
 
     const setFetching = (st, value) => {
         if (st.fetching === value) return;
@@ -348,6 +348,10 @@
             $patch: send("PATCH"),
             $delete: send("DELETE"),
             $fetch: (url, method, data, options) => request(scope, st, url, method, data, options),
+            $submit(data, options) {
+                const to = submitted(data);
+                if (to) request(scope, st, to.url, to.method, data, options);
+            },
             $abort() {
                 st.controllers.forEach((controller) => controller.abort());
                 stopScope(st);
@@ -418,19 +422,39 @@
     const isBlob = (value) => typeof value?.arrayBuffer === "function";
     const isListOf = (value, method) => typeof value?.[method] === "function" && typeof value[Symbol.iterator] === "function";
 
-    const formBody = (data) => {
-        const isEvent = typeof data.preventDefault === "function";
+    const formOf = (data) => {
+        const isEvent = typeof data?.preventDefault === "function";
         const node = isEvent ? data.target : data;
         const button = node?.closest?.("button, input[type=submit], input[type=image]");
         const form = node?.tagName === "FORM" ? node : (button ?? node)?.form ?? node?.closest?.("form");
-        if (!form) {
+        const submitter = (isEvent && data.submitter) || null;
+        return form && { form, submitter, button: button?.form === form ? button : null };
+    };
+
+    const formBody = (data) => {
+        const found = formOf(data);
+        if (!found) {
             console.warn("[Nagi] no form to send for:", data);
             return new URLSearchParams();
         }
-        const submitter = isEvent && data.submitter;
+        const { form, submitter, button } = found;
         const body = new FormData(form, submitter || undefined);
-        if (button?.name && button !== submitter && button.form === form) body.append(button.name, button.value);
+        if (button?.name && button !== submitter) body.append(button.name, button.value);
         return body;
+    };
+
+    const submitted = (data) => {
+        const found = formOf(data);
+        if (!found) return void console.warn("[Nagi] no form to submit for:", data);
+        const { form } = found;
+        const sender = found.submitter ?? found.button;
+        const attribute = (own, name) => (sender?.hasAttribute(own) ? sender.getAttribute(own) : form.getAttribute(name)) ?? "";
+        const asked = attribute("formmethod", "method").trim().toLowerCase();
+        if (asked === "dialog") return void console.warn("[Nagi] a form whose method is dialog sends no request:", form);
+        const method = asked === "post" ? "POST" : "GET";
+        const url = new URL(attribute("formaction", "action").trim() || document.URL, document.baseURI);
+        if (method === "GET") url.search = "";
+        return { url: url.href, method };
     };
 
     const textOf = (item) => {
