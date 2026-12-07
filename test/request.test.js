@@ -483,6 +483,19 @@ describe("$submit", () => {
         expect(page.requests.map((r) => [r.method, r.url])).toEqual([["GET", "http://localhost/x"], ["POST", "http://localhost/y"]]);
     });
 
+    it("reads the method and the action with their spaces, as a browser does", async () => {
+        const page = await mount(
+            `<base href="/api/">
+            <form n-scope action="/x" method=" post "><button id="a" type="button" n-on-click="$submit($el)"></button></form>
+            <form n-scope action=" " method="post"><button id="b" type="button" n-on-click="$submit($el)"></button></form>`,
+            { server: () => "" },
+        );
+        page.$("#a").click();
+        page.$("#b").click();
+        await page.settle();
+        expect(page.requests.map((r) => [r.method, r.url])).toEqual([["GET", "http://localhost/x"], ["POST", "http://localhost/api/"]]);
+    });
+
     it("sends to the page's URL for an empty formaction, before the form's action", async () => {
         const page = await submit(
             `<form id="f" n-scope action="/save" method="post" n-on-submit.prevent="$submit(e)"><button id="b" formaction="">Go</button></form>`,

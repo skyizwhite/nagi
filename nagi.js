@@ -449,10 +449,10 @@
         const { form } = found;
         const sender = found.submitter ?? found.button;
         const attribute = (own, name) => (sender?.hasAttribute(own) ? sender.getAttribute(own) : form.getAttribute(name)) ?? "";
-        const asked = attribute("formmethod", "method").trim().toLowerCase();
+        const asked = attribute("formmethod", "method").toLowerCase();
         if (asked === "dialog") return void console.warn("[Nagi] a form whose method is dialog sends no request:", form);
         const method = asked === "post" ? "POST" : "GET";
-        const url = new URL(attribute("formaction", "action").trim() || document.URL, document.baseURI);
+        const url = new URL(attribute("formaction", "action") || document.URL, document.baseURI);
         if (method === "GET") url.search = "";
         return { url: url.href, method };
     };
