@@ -122,7 +122,7 @@ Runs statements when the event fires. The event is `e`, and the handler can `awa
 | `.debounce<ms>` | Waits until the events stop for `<ms>`, then runs once |
 
 ```html
-<form n-on-submit.prevent="$post('/save', e)">…</form>
+<form method="post" action="/save" n-on-submit.prevent="$submit(e)">…</form>
 <input n-on-input.debounce300="$get('/search', { q: $el.value })">
 ```
 
@@ -150,7 +150,7 @@ Puts the element in its scope's `$refs` under the given name.
 Copies the value of each named field inside it into the scope of the `n-form` element (its own, or the one around it), as the user changes it, even for fields inside inner scopes.
 
 ```html
-<form n-scope n-form n-on-submit.prevent="$post('/signup', e)">
+<form method="post" action="/signup" n-scope n-form n-on-submit.prevent="$submit(e)">
   <input name="email" type="email">
   <button n-bind-disabled="$fetching">Sign up</button>
   <p n-bind-hidden="!email">We will write to <span n-bind-textcontent="email"></span>.</p>
@@ -211,6 +211,7 @@ Every scope has these names. They are not sent with the scope. Names that start 
 |---|---|
 | `$get(url, data, options)` | Sends a GET request. `$post`, `$put`, `$patch` and `$delete` send the other methods. See [Requests](#requests) |
 | `$fetch(url, method, data, options)` | Sends a request with any method |
+| `$submit(data, options)` | Sends a form where the browser would send it, by its `action` and `method`. See [Requests](#requests) |
 | `$abort()` | Aborts every request of the scope, writes included, and drops the abortable debounces waiting in it |
 | `$fetching` | `true` while the scope has a request in flight |
 | `$refs` | The elements named by `n-ref`, in this scope and outer ones |
@@ -244,6 +245,16 @@ A request sends only the data you pass:
 - GET, HEAD and DELETE put the data in the query string, without files (Nagi warns); other methods send it as the body.
 - Every request has an `n-request: true` header. Nagi sends no other header and no JSON body: it is made for a server of your own that answers with HTML. Send a CSRF token as data, as with `csrf` in [`data-*` attributes](#data--attributes). GET, HEAD and DELETE put it in the query string, so it shows in the URL.
 - The helpers return nothing: the response updates the page, and [events](#events) tell how it went.
+
+**`$submit(data, options)`** sends the form of `data`, which is a form, an element inside one, or a submit event, where the browser would send it: to the submitter's `formaction` or else the form's `action`, with its `formmethod` or else the form's `method`. A button passed in is the submitter.
+
+```html
+<form method="post" action="/save" n-on-submit.prevent="$submit(e)">…</form>
+```
+
+- As in the browser, a form with no `action` goes to the page's URL, any method but `post` is GET, and a GET puts the fields in place of the query of the URL.
+- A form whose method is `dialog` sends nothing; Nagi warns.
+- Without JavaScript, or without `$submit`, the browser sends the same form to the same place and loads the response as a page.
 
 `options` can hold:
 

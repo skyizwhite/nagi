@@ -81,10 +81,10 @@ The server responds with:
 
 ### Forms
 
-`n-form` copies the value of each named field into the scope as the user changes it. Passing the submit event sends the form's fields.
+`n-form` copies the value of each named field into the scope as the user changes it. `$submit` sends the form's fields where the browser would, by its `action` and `method`, so the form still works without JavaScript.
 
 ```html
-<form n-scope n-form n-on-submit.prevent="$post('/signup', e)">
+<form method="post" action="/signup" n-scope n-form n-on-submit.prevent="$submit(e)">
   <input name="email" type="email">
   <button n-bind-disabled="!email || $fetching">Sign up</button>
   <p id="signup-result"></p>
