@@ -122,7 +122,7 @@ Runs statements when the event fires. The event is `e`, and the handler can `awa
 | `.debounce<ms>` | Waits until the events stop for `<ms>`, then runs once |
 
 ```html
-<form n-on-submit.prevent="$post('/save', e)">…</form>
+<form method="post" action="/save" n-on-submit.prevent="$submit(e)">…</form>
 <input n-on-input.debounce300="$get('/search', { q: $el.value })">
 ```
 
@@ -150,7 +150,7 @@ Puts the element in its scope's `$refs` under the given name.
 Copies the value of each named field inside it into the scope of the `n-form` element (its own, or the one around it), as the user changes it, even for fields inside inner scopes.
 
 ```html
-<form n-scope n-form n-on-submit.prevent="$post('/signup', e)">
+<form method="post" action="/signup" n-scope n-form n-on-submit.prevent="$submit(e)">
   <input name="email" type="email">
   <button n-bind-disabled="$fetching">Sign up</button>
   <p n-bind-hidden="!email">We will write to <span n-bind-textcontent="email"></span>.</p>
