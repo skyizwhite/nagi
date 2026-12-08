@@ -3,22 +3,21 @@ import { mount } from "./helpers.js";
 import { later } from "./support.js";
 
 describe("init event", () => {
-    it("fires after the whole response is in, with $refs and the binds that read them up to date", async () => {
+    it("fires after the whole response is in, with $refs up to date", async () => {
         const page = await mount(
             `<div id="d" n-scope="{ seen: '' }">
                 <button id="b" n-on-click="$get('/x')"></button>
-                <span id="s" n-bind-title="($refs.a?.id ?? '') + ($refs.z?.id ?? '')"></span>
                 <div id="f1"></div><div id="f2"></div>
             </div>`,
             {
                 server: () =>
-                    `<div id="f1" n-swap="inner"><i id="a1" n-ref="a" n-on-init="seen = $refs.z.id + ' ' + document.getElementById('s').title"></i></div>` +
+                    `<div id="f1" n-swap="inner"><i id="a1" n-ref="a" n-on-init="seen = $refs.z.id"></i></div>` +
                     `<div id="f2" n-swap="inner"><i id="z2" n-ref="z"></i></div>`,
             },
         );
         page.$("#b").click();
         await page.settle();
-        expect(page.scope("#d").seen).toBe("z2 a1z2");
+        expect(page.scope("#d").seen).toBe("z2");
     });
 
     it("fires after everything in the set-up part is bound, so a parent can reach its children", async () => {

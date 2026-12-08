@@ -154,6 +154,18 @@ describe("n-form", () => {
         expect(page.scope("#f").q).toBe("x");
     });
 
+    it("reads a field again after the form is reset, even when its name attribute is gone", async () => {
+        const page = await mount(`<form id="f" n-scope n-form><input name="q" value="x"></form>`);
+        const input = page.$("[name=q]");
+        input.removeAttribute("name");
+        input.value = "y";
+        input.dispatchEvent(new page.window.Event("input"));
+        expect(page.scope("#f").q).toBe("y");
+        page.$("#f").reset();
+        await later(10);
+        expect(page.scope("#f").q).toBe("x");
+    });
+
     it("does not copy named buttons", async () => {
         const page = await mount(`<form id="f" n-scope n-form><button name="action" value="save"></button></form>`);
         expect(Object.hasOwn(page.scope("#f"), "action")).toBe(false);
@@ -369,6 +381,14 @@ describe("n-form", () => {
         page.$("#b").click();
         await page.settle();
         expect(page.errors.map(([message]) => message)).toEqual(["[Nagi] another field of the scope has this name:"]);
+    });
+
+    it("goes on with the page after a field it logs, even when the page's console.error gives a value", async () => {
+        const page = await mount(
+            `<form id="f" n-scope n-form><input name="q" value="a"><input name="q"><input name="r" value="b"><span id="s" n-bind-textcontent="r"></span></form>`,
+            { beforeInit: (window) => (window.console.error = () => "logged") },
+        );
+        expect(page.$("#s").textContent).toBe("b");
     });
 
     it("writes nothing to a scope torn down with its fields", async () => {

@@ -553,10 +553,29 @@ describe("$submit", () => {
     });
 
     it("passes the options on, as the other helpers do", async () => {
-        const page = await submit(
-            `<form id="f" n-scope action="/save" method="post" n-on-submit.prevent="$submit(e, { dedupe: false }); $submit(e, { dedupe: false })"></form>`,
+        const page = await mount(
+            `<form id="f" n-scope="{ _err: '' }" action="/save" method="post" n-on-submit.prevent="$submit(e, { timeout: 20 })" n-on-fetcherr="_err = e.detail.err.name"></form>`,
+            { server: () => new Promise(() => {}) },
         );
+        page.$("#f").dispatchEvent(new page.window.Event("submit", { cancelable: true }));
+        await later(50);
+        expect(page.scope("#f")._err).toBe("TimeoutError");
+    });
+
+    it("sends the form each time, and a button bound to $fetching is disabled while it is out", async () => {
+        const answers = [];
+        const page = await mount(
+            `<form id="f" n-scope action="/save" method="post" n-on-submit.prevent="$submit(e)"><button id="b" n-bind-disabled="$fetching"></button></form>`,
+            { server: () => new Promise((resolve) => answers.push(resolve)) },
+        );
+        const send = () => page.$("#f").dispatchEvent(new page.window.Event("submit", { cancelable: true }));
+        send();
+        expect(page.$("#b").disabled).toBe(true);
+        send();
         expect(page.requests).toHaveLength(2);
+        answers.forEach((answer) => answer(""));
+        await page.settle();
+        expect(page.$("#b").disabled).toBe(false);
     });
 
     it("swaps the response in, as the other helpers do", async () => {
@@ -779,24 +798,9 @@ describe("requests of an element read by its own data-*", () => {
         expect(page.$("#target").textContent).toBe("b");
     });
 
-    it("and the same write from two elements is sent once", async () => {
-        const answers = [];
-        const page = await mount(
-            `<div n-scope>
-                <button id="a" data-post-url="/save" n-on-click="$post(postUrl, { q: 1 })"></button>
-                <button id="b" data-post-url="/save" n-on-click="$post(postUrl, { q: 1 })"></button>
-            </div>`,
-            { server: () => new Promise((resolve) => answers.push(resolve)) },
-        );
-        page.$("#a").click();
-        page.$("#b").click();
-        expect(page.requests.filter((r) => r.method === "POST")).toHaveLength(1);
-        answers[0]("");
-        await page.settle();
-    });
 });
 
-describe("dedupe", () => {
+describe("writes at the same time", () => {
     const mountWrites = (answers) =>
         mount(
             `<div n-scope="{}">
@@ -818,18 +822,12 @@ describe("dedupe", () => {
         return mount(html, { server: () => new Promise((resolve) => answers.push(resolve)) }).then((page) => ({ page, answers }));
     };
 
-    it("sends no second write like the one out, and sends one after it", async () => {
-        const answers = {};
-        const page = await mountWrites(answers);
-        page.$("#order").click();
-        page.$("#order").click();
-        expect(page.requests.filter((r) => r.method === "POST")).toHaveLength(1);
-
-        answers["/order"]("");
-        await page.settle();
-        page.$("#order").click();
-        expect(page.requests.filter((r) => r.method === "POST")).toHaveLength(2);
-        answers["/order"]("");
+    it("sends the same write again while one is out", async () => {
+        const { page, answers } = await mountWaiting(`<div n-scope><button id="b" n-on-click="$post('/cart/add', { id: 1 })"></button></div>`);
+        page.$("#b").click();
+        page.$("#b").click();
+        expect(page.requests).toHaveLength(2);
+        answers.forEach((answer) => answer(""));
         await page.settle();
     });
 
@@ -844,21 +842,7 @@ describe("dedupe", () => {
         await page.settle();
     });
 
-    it("sends a write with other data while one is out", async () => {
-        let answer;
-        const page = await mount(
-            `<div n-scope="{}">
-                <button id="a" n-on-click="$post('/save', { v: 1 })"></button>
-                <button id="b" n-on-click="$post('/save', { v: 2 })"></button>
-            </div>`,
-            { server: () => new Promise((resolve) => (answer = resolve)) },
-        );
-        page.$("#a").click();
-        page.$("#b").click();
-        expect(page.requests.map((r) => r.body)).toEqual(["v=1", "v=2"]);
-    });
-
-    it("returns nothing from $fetch, though it skips a write", async () => {
+    it("returns nothing from $fetch", async () => {
         const { page, answers } = await mountWaiting(
             `<div n-scope="{ got: [] }"><button id="b" n-on-click="got = [...got, $fetch('/x', 'POST')]"></button></div>`,
         );
@@ -869,83 +853,13 @@ describe("dedupe", () => {
         await page.settle();
     });
 
-    it("sends fetchskip from the element for a write it did not send", async () => {
-        const answers = {};
-        const page = await mount(
-            `<div n-scope="{ _skipped: [] }" n-on-fetchskip="_skipped = [..._skipped, e.detail]">
-                <button id="order" n-on-click="$post('/order')"></button>
-            </div>`,
-            { server: () => new Promise((resolve) => (answers.order = resolve)) },
-        );
-        page.$("#order").click();
-        page.$("#order").click();
-        expect(page.scope("#order")._skipped).toEqual([{ method: "POST", url: "/order" }]);
-    });
-
-    it("tells FormData writes with different fields apart", async () => {
-        let answers = [];
-        const page = await mount(
-            `<div n-scope>
-                <button id="a" n-on-click="const f = new FormData(); f.append('v', '1'); $post('/save', f)"></button>
-                <button id="b" n-on-click="const f = new FormData(); f.append('v', '2'); $post('/save', f)"></button>
-            </div>`,
-            { server: () => new Promise((resolve) => answers.push(resolve)) },
-        );
-        page.$("#a").click();
-        page.$("#b").click();
-        page.$("#a").click();
-        expect(page.requests.map((r) => r.body)).toEqual([[["v", "1"]], [["v", "2"]]]);
-        answers.forEach((answer) => answer(""));
-        await page.settle();
-    });
-
-    it("tells apart two files of the same name and size", async () => {
-        const answers = [];
-        const page = await mount(`<div id="d" n-scope></div>`, {
-            server: () => new Promise((resolve) => answers.push(resolve)),
-        });
-        const scope = page.scope("#d");
-        scope.$post("/up", { doc: new page.window.File(["1"], "photo.jpg") });
-        scope.$post("/up", { doc: new page.window.File(["2"], "photo.jpg") });
-        expect(page.requests).toHaveLength(2);
-        answers.forEach((answer) => answer(""));
-        await page.settle();
-    });
-
-    it("skips a second submit of a form with an empty file input", async () => {
-        const answers = [];
-        const page = await mount(
-            `<form id="f" n-scope n-on-submit.prevent="$post('/save', $el)"><input name="t" value="x"><input type="file" name="doc"></form>`,
-            { server: () => new Promise((resolve) => answers.push(resolve)) },
-        );
-        const submit = () => page.$("#f").dispatchEvent(new page.window.Event("submit", { cancelable: true }));
-        submit();
-        submit();
-        expect(page.requests).toHaveLength(1);
-        answers.forEach((answer) => answer(""));
-        await page.settle();
-    });
-
-    it("sends the same write again when it is false", async () => {
-        const { page, answers } = await mountWaiting(
-            `<div n-scope><button id="b" n-on-click="$post('/cart/add', { id: 1 }, { dedupe: false })"></button></div>`,
-        );
-        page.$("#b").click();
-        page.$("#b").click();
-        expect(page.requests).toHaveLength(2);
-        answers.forEach((answer) => answer(""));
-        await page.settle();
-    });
-
     it("takes options as the fourth argument of $fetch", async () => {
-        const { page, answers } = await mountWaiting(
-            `<div n-scope><button id="b" n-on-click="$fetch('/x', 'PUT', { a: 1 }, { dedupe: false })"></button></div>`,
+        const { page } = await mountWaiting(
+            `<div n-scope="{ _err: '' }" n-on-fetcherr="_err = e.detail.err.name"><button id="b" n-on-click="$fetch('/x', 'PUT', { a: 1 }, { timeout: 20 })"></button></div>`,
         );
         page.$("#b").click();
-        page.$("#b").click();
-        expect(page.requests).toHaveLength(2);
-        answers.forEach((answer) => answer(""));
-        await page.settle();
+        await later(50);
+        expect(page.scope("#b")._err).toBe("TimeoutError");
     });
 });
 
@@ -1157,19 +1071,6 @@ describe("elements outside any scope", () => {
         const answers = [];
         return mount(html, { server: () => new Promise((resolve) => answers.push(resolve)) }).then((page) => ({ page, answers }));
     };
-
-    it("each dedupe their own writes", async () => {
-        const { page, answers } = await mountWaiting(`
-            <button id="a" n-on-click="$post('/order')"></button>
-            <button id="b" n-on-click="$post('/order')"></button>
-        `);
-        page.$("#a").click();
-        page.$("#a").click();
-        page.$("#b").click();
-        expect(page.requests).toHaveLength(2);
-        answers.forEach((answer) => answer(""));
-        await page.settle();
-    });
 
     it("does not let reads of elements outside any scope abort each other", async () => {
         const signals = [];
