@@ -151,5 +151,6 @@ describe("$persist", () => {
         expect(page.window.localStorage.getItem("_nagiProp-theme")).toBe('"dark"');
         expect(page.warnings).toEqual([]);
         expect(page.errors.length).toBe(1);
+        expect(page.errors[0].some((arg) => String(arg).includes("cannot assign to a constant"))).toBe(true);
     });
 });
