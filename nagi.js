@@ -644,7 +644,7 @@
 
     const isField = (el) => /^(SELECT|TEXTAREA)$/.test(el.tagName) || (el.tagName === "INPUT" && !/^(submit|image|button|reset)$/.test(el.type));
 
-    document.addEventListener("reset", (e) => setTimeout(() => document.querySelectorAll("[name]").forEach((el) => el.form === e.target && stateOf(el).field?.set())), true);
+    document.addEventListener("reset", (e) => setTimeout(() => document.querySelectorAll("input, select, textarea").forEach((el) => el.form === e.target && stateOf(el).field?.set())), true);
 
     const sameValue = (had, now) => {
         if (had === now) return true;
