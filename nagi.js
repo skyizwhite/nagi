@@ -60,9 +60,13 @@
     const outdated = ({ el, gen }) => genOf(el) !== gen;
     const onDrop = (el, fn) => (recordOf(el).cleanup ||= []).push(fn);
 
-    const idOf = (el) => el.getAttribute("id");
-    const attrsOf = (el) => el.getAttributeNames().map((name) => ({ name, value: el.getAttribute(name) }));
-    const childrenOf = (el) => [...el.childNodes].filter((node) => node.nodeType === 1);
+    const own = (name) => {
+        const { get } = Object.getOwnPropertyDescriptor(Element.prototype, name);
+        return (el) => get.call(el);
+    };
+    const idOf = own("id");
+    const attrsOf = own("attributes");
+    const childrenOf = own("children");
 
     const leftAlone = (el) => {
         for (; el; el = el.parentElement) if (stateOf(el).broken || el.hasAttribute("n-ignore")) return true;
@@ -454,12 +458,12 @@
         if (!/^(inner|outer|before|after|prepend|append)$/.test(strategy)) return error("invalid n-swap:", strategy, fragment);
 
         const outer = strategy === "outer";
-        const old = outer ? [target] : strategy === "inner" ? childrenOf(target) : [];
+        const old = outer ? [target] : strategy === "inner" ? [...childrenOf(target)] : [];
         const nodes = outer ? [fragment] : [...fragment.childNodes];
         const roots = nodes.filter((node) => node.nodeType === 1);
         morphed.push(...cssMorph(roots, old, morphed));
         old.forEach(drop);
-        target[{ outer: "replaceWith", inner: "replaceChildren" }[strategy] ?? strategy](...nodes);
+        Element.prototype[{ outer: "replaceWith", inner: "replaceChildren" }[strategy] ?? strategy].call(target, ...nodes);
         init(roots);
         return true;
     };
@@ -541,7 +545,7 @@
 
     const constantsOf = (el, written = []) =>
         Object.fromEntries(
-            attrsOf(el)
+            [...attrsOf(el)]
                 .flatMap(({ name, value }) => (name.startsWith("data-") ? [[camelCase(name.slice(5)), value]] : []))
                 .filter(([key]) => !reserved(key, el) && !written.includes(key)),
         );
@@ -633,7 +637,7 @@
         const base = baseOf(el, outer, constantsOf(el));
         if (base === failed) return void (recordOf(el).broken = true);
         const scope = (recordOf(el).scope = reactive(base, outer, el));
-        const lets = attrsOf(el).flatMap(({ name, value }) => {
+        const lets = [...attrsOf(el)].flatMap(({ name, value }) => {
             const key = name.match(/^n-let-(.+)$/)?.[1];
             return key && !reserved(key, el) ? [{ key, name, value, taken: hasName(base, key) }] : [];
         });
@@ -648,7 +652,7 @@
         if (stateOf(el).broken || el.hasAttribute("n-ignore")) return;
         if (el.hasAttribute("n-scope") && !stateOf(el).scope) makeScope(el);
         if (stateOf(el).broken) return;
-        for (const child of childrenOf(el)) if (child.parentElement === el) makeScopes(child);
+        for (const child of [...childrenOf(el)]) if (child.parentElement === el) makeScopes(child);
     };
 
     const isField = (el) => /^(SELECT|TEXTAREA)$/.test(el.tagName) || (el.tagName === "INPUT" && !/^(submit|image|button|reset)$/.test(el.type));
@@ -844,7 +848,7 @@
 
         each("*").forEach((el) => {
             if (stateOf(el).bound) return void (stateOf(el).initDue && batch.inits.push(el));
-            const bindings = attrsOf(el).flatMap(({ name, value }) => bindingOf(el, name, value) ?? []);
+            const bindings = [...attrsOf(el)].flatMap(({ name, value }) => bindingOf(el, name, value) ?? []);
             if (!bindings.length) return;
             Object.assign(recordOf(el), { bound: true, initDue: true });
 
