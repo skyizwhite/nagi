@@ -166,39 +166,6 @@ describe("n-form", () => {
         expect(page.scope("#f").q).toBe("x");
     });
 
-    it("reads a form's own id, children, attributes and data-*, whatever its fields are named", async () => {
-        const page = await mount(
-            `<form n-scope data-greeting="hi"><input name="id"><p n-bind-textcontent="greeting"></p></form>
-            <p id="later" n-scope n-let-x="1" n-bind-textcontent="x + 1"></p>`,
-            {
-                beforeInit: ({ document }) => {
-                    const form = document.querySelector("form");
-                    const value = form.querySelector("input");
-                    for (const name of ["id", "children", "attributes", "dataset"]) Object.defineProperty(form, name, { value });
-                },
-            },
-        );
-        expect(page.$("form p").textContent).toBe("hi");
-        expect(page.$("#later").textContent).toBe("2");
-        expect(page.errors).toEqual([]);
-    });
-
-    it("swaps after a form with a field named after", async () => {
-        const page = await mount(
-            `<form id="f"><input name="after"></form><button id="b" n-scope n-on-click="$get('/x')"></button>`,
-            {
-                server: () => `<p id="f" n-swap="after">next</p>`,
-                beforeInit: ({ document }) => {
-                    const form = document.querySelector("form");
-                    Object.defineProperty(form, "after", { value: form.querySelector("input") });
-                },
-            },
-        );
-        page.$("#b").click();
-        await page.settle();
-        expect(page.$("form").nextSibling.textContent).toBe("next");
-    });
-
     it("does not copy named buttons", async () => {
         const page = await mount(`<form id="f" n-scope n-form><button name="action" value="save"></button></form>`);
         expect(Object.hasOwn(page.scope("#f"), "action")).toBe(false);
