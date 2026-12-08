@@ -188,16 +188,14 @@
 
     const requestOf = (url, method, data, el) => {
         const body = runWithEl(el, () => bodyOf(data));
-        const entries = [...body];
         const fetchInit = { headers: { "n-request": true }, method };
         if (/^(GET|HEAD|DELETE)$/.test(method)) {
+            const entries = [...body];
             const texts = entries.filter(([, value]) => typeof value === "string");
             if (texts.length < entries.length) warn("files are not sent with", method, url);
             url = withQuery(url, String(new URLSearchParams(texts)));
         } else fetchInit.body = body;
-        const reading = /^(GET|HEAD|OPTIONS)$/.test(method);
-        const write = !reading && `${method} ${url} ${fetchInit.body ? new URLSearchParams(sentOf(entries)) : ""}`;
-        return { url, fetchInit, reading, write };
+        return { url, fetchInit };
     };
 
     const applyResponse = (res, text, url) => {
@@ -216,7 +214,7 @@
     };
 
     const request = (st, to, method, data, options) => {
-        const { timeout, dedupe } = options ?? {};
+        const { timeout } = options ?? {};
         const el = hostOf(st);
         const stale = cannotStart(st);
         const gen = genOf(el);
@@ -224,17 +222,15 @@
             dispatch(!stale && el.isConnected && genOf(el) === gen ? el : document, name, { detail, cancelable });
 
         method = (method || "GET").toUpperCase();
-        const { url, fetchInit, reading, write } = requestOf(String(to), method, data, el);
-        const deduped = dedupe !== false && write;
-        if (deduped && [...st.requests.values()].includes(deduped)) return void report("fetchskip", { method, url });
+        const { url, fetchInit } = requestOf(String(to), method, data, el);
 
         const controller = new AbortController();
         const { signal } = controller;
         if (!stale) {
             stopScope(st);
-            if (reading) st.read = recordOf(el).read = controller;
+            if (/^(GET|HEAD|OPTIONS)$/.test(method)) st.read = recordOf(el).read = controller;
         }
-        st.requests.set(controller, deduped);
+        st.requests.add(controller);
         if (st.requests.size === 1) st.trigger("$fetching");
 
         const late = new DOMException("The request timed out.", "TimeoutError");
@@ -282,7 +278,7 @@
             if (to) request(st, to.url, to.method, data, options);
         },
         $abort(st) {
-            st.requests.forEach((_, controller) => controller.abort());
+            st.requests.forEach((controller) => controller.abort());
             stopScope(st);
         },
         $watch(st, fn) {
@@ -333,10 +329,6 @@
     };
 
     const helperNames = new Set(["$fetching", "$refs", ...Object.keys(helpers)]);
-
-    const fileIds = new WeakMap();
-    let fileCount = 0;
-    const fileIdOf = (file) => fileIds.get(file) ?? fileIds.set(file, ++fileCount).get(file);
 
     const isBlob = (value) => typeof value?.arrayBuffer === "function";
     const isListOf = (value, method) => typeof value?.[method] === "function" && typeof value[Symbol.iterator] === "function";
@@ -417,12 +409,6 @@
         const joiner = !path.includes("?") ? "?" : /[?&]$/.test(path) ? "" : "&";
         return path + joiner + query + url.slice(hashAt);
     };
-
-    const sentOf = (entries) =>
-        entries.map(([key, value]) => [
-            key,
-            typeof value === "string" ? value : value.size || value.name ? `\0file${fileIdOf(value)}` : "\0empty",
-        ]);
 
     const readText = async (body) => {
         let text = "";
@@ -589,7 +575,7 @@
             helpers: {},
             bound: new WeakMap(),
             fields: new Map(),
-            requests: new Map(),
+            requests: new Set(),
             abort: new AbortController(),
         };
         st.scope = new Proxy(raw, {

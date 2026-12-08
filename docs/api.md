@@ -193,8 +193,8 @@ Use `data-*` for values the server writes into the HTML. They are constants, nam
 
 ```html
 <ul n-scope data-csrf="…">
-  <li><button data-move-url="/items/42/move" n-on-click="$post(moveUrl, { csrf })">Move</button></li>
-  <li><button data-move-url="/items/43/move" n-on-click="$post(moveUrl, { csrf })">Move</button></li>
+  <li><button data-move-url="/items/42/move" n-on-click="$post(moveUrl, { csrf })" n-bind-disabled="$fetching">Move</button></li>
+  <li><button data-move-url="/items/43/move" n-on-click="$post(moveUrl, { csrf })" n-bind-disabled="$fetching">Move</button></li>
 </ul>
 ```
 
@@ -239,7 +239,7 @@ A request sends only the data you pass:
 - **`FormData`, `URLSearchParams` or a query string.**
 
 ```html
-<button n-on-click="$delete(`/items/${id}`)">Delete</button>
+<button n-on-click="$delete(`/items/${id}`)" n-bind-disabled="$fetching">Delete</button>
 <button data-page="2" n-on-click="$get('/items', { page })">More</button>
 ```
 
@@ -250,7 +250,10 @@ A request sends only the data you pass:
 **`$submit(data, options)`** sends the form of `data`, which is a form, an element inside one, or a submit event, where the browser would send it: to the submitter's `formaction` or else the form's `action`, with its `formmethod` or else the form's `method`. A button passed in is the submitter.
 
 ```html
-<form method="post" action="/save" n-on-submit.prevent="$submit(e)">…</form>
+<form method="post" action="/save" n-scope n-on-submit.prevent="$submit(e)">
+  …
+  <button n-bind-disabled="$fetching">Save</button>
+</form>
 ```
 
 - As in the browser, a form with no `action` goes to the page's URL, any method but `post` is GET, and a GET puts the fields in place of the query of the URL.
@@ -262,12 +265,12 @@ A request sends only the data you pass:
 | Option | Effect |
 |---|---|
 | `timeout` | Aborts the request after this many milliseconds, with a `fetcherr` |
-| `dedupe: false` | Sends a write even when the same one is in flight |
 
 How a scope's requests go together:
 
 - **Any request stops the scope's read.** A scope runs one read (GET, HEAD or OPTIONS) at a time. A new request the scope sends, a write such as POST included, aborts the read in flight and drops the abortable debounces waiting in the scope. Put reads and writes that have nothing to do with each other, or reads that should run side by side, in separate scopes.
-- **Writes are never cut off** by other requests. The same write (method, URL and data) is not sent again while one is in flight; a `fetchskip` event fires instead.
+- **Writes are never cut off** by other requests.
+- **Each call sends a request.** A second press sends a second one. To keep a button or a form from sending twice, write `n-bind-disabled="$fetching"` on the button, in the scope that sends: it is disabled from the first press until the response is in.
 
 ## Responses
 
@@ -311,7 +314,6 @@ To leave the page, as when a request needs a login, answer with `n-redirect`, no
 | `init` | An element with `n-on-*`, or with an `n-bind-*` whose property Nagi accepts, is set up. It fires once everything set up with it (on load, by a whole response, or by `nagi.init`) is bound and `$refs` are up to date, so a handler can reach the elements inside and the rest of the response |
 | `destroy` | An element that got `init` is about to be removed by a swap, or is passed to `nagi.destroy` |
 | `fetcherr` | A request fails or times out, or its response is not 2xx and has no `n-redirect`. `e.detail` has `url`, `status`, `text`, `err` and `swapped` |
-| `fetchskip` | A write is skipped because the same one is in flight. `e.detail` has `method` and `url` |
 | `fetchredirect` | Nagi is about to follow `n-redirect`. `e.detail` has `url`. Cancel it with `e.preventDefault()` to stay |
 | `fetchdone` | A request got a 2xx response, after any HTML in it is swapped in and the request is no longer counted in `$fetching`. `e.detail` has `url` (the one requested, with any query string Nagi added from the data), `status` and `swapped` (whether any element was swapped). Not sent for `n-redirect` |
 
