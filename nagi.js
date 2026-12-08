@@ -85,12 +85,11 @@
             batch.roots.push(...roots);
             return fn();
         }
-        const mine = (batch = { runs: [], inits: [], roots: [...roots] });
+        const mine = (batch = { inits: [], roots: [...roots] });
         try {
             return fn();
         } finally {
             batch = null;
-            new Set(mine.runs).forEach((run) => run());
             mine.inits.forEach((el) => {
                 if (!stateOf(el).initDue || !el.isConnected) return;
                 recordOf(el).initDue = false;
@@ -98,8 +97,6 @@
             });
         }
     };
-
-    const atOnce = (fn, roots) => runWithEl(null, () => batched(fn, roots));
 
     const tracker = () => {
         const deps = new Map();
@@ -109,45 +106,8 @@
             runs.add(current.run);
             current.run.deps.add(runs);
         };
-        const trigger = (keys, cause, holdable = false) => {
-            const runs = new Set(keys.flatMap((key) => [...(deps.get(key) ?? [])]));
-            if (holdable && batch) batch.runs.push(...runs);
-            else runs.forEach((run) => run(cause));
-        };
+        const trigger = (key) => [...(deps.get(key) ?? [])].forEach((run) => run(key));
         return { track, trigger };
-    };
-
-    const refKeys = Symbol();
-
-    const refsOf = (outerRefs) => {
-        const { track, trigger } = tracker();
-        return new Proxy(Object.create(outerRefs ?? Object.prototype), {
-            get: (target, name) => {
-                track(name);
-                return target[name];
-            },
-            has: (target, name) => {
-                track(name);
-                return name in target;
-            },
-            set: (target, name, value) => {
-                const had = Object.hasOwn(target, name);
-                if (had && target[name] === value) return true;
-                define(target, name, value);
-                trigger(had ? [name] : [name, refKeys], name, true);
-                return true;
-            },
-            deleteProperty: (target, name) => {
-                if (!Object.hasOwn(target, name)) return true;
-                delete target[name];
-                trigger([name, refKeys], name, true);
-                return true;
-            },
-            ownKeys: (target) => {
-                track(refKeys);
-                return Reflect.ownKeys(target);
-            },
-        });
     };
 
     const layerOf = (data, el, site) => {
@@ -275,7 +235,7 @@
             if (reading) st.read = recordOf(el).read = controller;
         }
         st.requests.set(controller, deduped);
-        if (st.requests.size === 1) st.trigger(["$fetching"], "$fetching");
+        if (st.requests.size === 1) st.trigger("$fetching");
 
         const late = new DOMException("The request timed out.", "TimeoutError");
         const timer = Number.isFinite(timeout) && timeout > 0 && setTimeout(() => controller.abort(late), Math.min(timeout, 2147483647));
@@ -303,7 +263,7 @@
             .finally(() => {
                 clearTimeout(timer);
                 st.requests.delete(controller);
-                if (!st.requests.size) st.trigger(["$fetching"], "$fetching");
+                if (!st.requests.size) st.trigger("$fetching");
                 if (done) report("fetchdone", done);
             });
     };
@@ -478,23 +438,22 @@
         return [...template.content.children];
     };
 
-    const drop = (el) =>
-        atOnce(() => {
-            const nodes = [el, ...el.querySelectorAll("*")];
-            nodes.forEach((node) => stateOf(node).bound && !stateOf(node).initDue && dispatch(node, "destroy", { bubbles: false }));
-            nodes.forEach((node) => {
-                const record = stateOf(node);
-                const st = internalsOf(record.scope ?? record.own);
-                if (st) stopScope(st);
-                record.read?.abort();
-                record.runs?.forEach(kill);
-                record.cleanup?.forEach((clean) => clean());
-                record.timers?.forEach(clearTimeout);
-                records.set(node, { gen: genOf(node) + 1 });
-            });
+    const drop = (el) => {
+        const nodes = [el, ...el.querySelectorAll("*")];
+        nodes.forEach((node) => stateOf(node).bound && !stateOf(node).initDue && dispatch(node, "destroy", { bubbles: false }));
+        nodes.forEach((node) => {
+            const record = stateOf(node);
+            const st = internalsOf(record.scope ?? record.own);
+            if (st) stopScope(st);
+            record.read?.abort();
+            record.runs?.forEach(kill);
+            record.cleanup?.forEach((clean) => clean());
+            record.timers?.forEach(clearTimeout);
+            records.set(node, { gen: genOf(node) + 1 });
         });
+    };
 
-    const init = (roots) => atOnce(() => setUp(roots), roots);
+    const init = (roots) => runWithEl(null, () => batched(() => setUp(roots), roots));
 
     const swapOne = (fragment, morphed) => {
         const strategy = fragment.getAttribute("n-swap") || "outer";
@@ -626,7 +585,7 @@
             gen: genOf(el),
             raw,
             trigger,
-            refs: refsOf(outer && internalsOf(outer).refs),
+            refs: Object.create(outer ? internalsOf(outer).refs : Object.prototype),
             helpers: {},
             bound: new WeakMap(),
             fields: new Map(),
@@ -655,7 +614,7 @@
                     if (val !== Object(val) && Object.is(obj[prop], val)) return true;
                 }
                 if (!Reflect.set(obj, prop, val, receiver)) return false;
-                trigger([prop], prop);
+                trigger(prop);
                 return true;
             },
         });
@@ -671,7 +630,7 @@
     const giveName = (scope, key, value) => {
         const { raw, trigger } = internalsOf(scope);
         define(raw, key, value);
-        trigger([key], key);
+        trigger(key);
     };
 
     const makeScope = (el) => {
@@ -874,7 +833,7 @@
             const { refs } = internalsOf(scope);
             const name = el.getAttribute("n-ref");
             if (refs[name] === el) return;
-            refs[name] = el;
+            define(refs, name, el);
             onDrop(el, () => refs[name] === el && delete refs[name]);
         });
 
