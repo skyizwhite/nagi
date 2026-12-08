@@ -60,13 +60,13 @@
     const outdated = ({ el, gen }) => genOf(el) !== gen;
     const onDrop = (el, fn) => (recordOf(el).cleanup ||= []).push(fn);
 
-    const own = (name) => {
-        const { get } = Object.getOwnPropertyDescriptor(Element.prototype, name);
+    const real = (name) => {
+        const { get } = descriptorOf(Element.prototype, name);
         return (el) => get.call(el);
     };
-    const idOf = own("id");
-    const attrsOf = own("attributes");
-    const childrenOf = own("children");
+    const idOf = real("id");
+    const attrsOf = real("attributes");
+    const childrenOf = real("children");
 
     const leftAlone = (el) => {
         for (; el; el = el.parentElement) if (stateOf(el).broken || el.hasAttribute("n-ignore")) return true;
