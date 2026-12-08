@@ -6,7 +6,7 @@
 // Licensed under the MIT License.
 
 (() => {
-    const log = (level) => (message, ...rest) => console[level](`[Nagi] ${message}`, ...rest);
+    const log = (level) => (message, ...rest) => void console[level](`[Nagi] ${message}`, ...rest);
     const error = log("error");
     const warn = log("warn");
     const failedToRun = (fn, el, label) => (err) => error("failed to run:", fn, "\n", err, "in", el, label);
@@ -644,7 +644,7 @@
 
     const isField = (el) => /^(SELECT|TEXTAREA)$/.test(el.tagName) || (el.tagName === "INPUT" && !/^(submit|image|button|reset)$/.test(el.type));
 
-    document.addEventListener("reset", (e) => setTimeout(() => [...(e.target.elements ?? [])].forEach((el) => stateOf(el).field?.set())), true);
+    document.addEventListener("reset", (e) => setTimeout(() => document.querySelectorAll("[name]").forEach((el) => el.form === e.target && stateOf(el).field?.set())), true);
 
     const sameValue = (had, now) => {
         if (had === now) return true;
@@ -763,7 +763,7 @@
             const fieldEl = stateOf(el).field ? el : el.closest("select");
             const { field } = stateOf(fieldEl);
             const before = field?.read();
-            if (fieldEl === el && main === "value" && !sub && sameValue(before, value)) return;
+            if (field && fieldEl === el && main === "value" && !sub && sameValue(before, value)) return;
             set(value);
             if (field && !sameValue(before, field.read())) field.reread();
         };
@@ -849,7 +849,7 @@
         });
     };
 
-    const isElement = (name, el) => el?.nodeType === 1 || void error(`nagi.${name} needs an element:`, el);
+    const isElement = (name, el) => el?.nodeType === 1 || error(`nagi.${name} needs an element:`, el);
 
     window.nagi = Object.freeze({
         init: (el) => {

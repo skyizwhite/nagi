@@ -371,6 +371,14 @@ describe("n-form", () => {
         expect(page.errors.map(([message]) => message)).toEqual(["[Nagi] another field of the scope has this name:"]);
     });
 
+    it("goes on with the page after a field it logs, even when the page's console.error gives a value", async () => {
+        const page = await mount(
+            `<form id="f" n-scope n-form><input name="q" value="a"><input name="q"><input name="r" value="b"><span id="s" n-bind-textcontent="r"></span></form>`,
+            { beforeInit: (window) => (window.console.error = () => "logged") },
+        );
+        expect(page.$("#s").textContent).toBe("b");
+    });
+
     it("writes nothing to a scope torn down with its fields", async () => {
         const page = await mount(`<form id="f" n-scope n-form><input name="q" value="x"></form>`);
         const scope = page.scope("#f");
