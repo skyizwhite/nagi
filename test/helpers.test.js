@@ -143,4 +143,13 @@ describe("$persist", () => {
         expect(page.scope("#d").n).toBe(1);
         expect(page.warnings).toEqual([]);
     });
+
+    it("$persist fails without touching the stored value when the member is a constant", async () => {
+        const page = await mount(`<div id="d" n-scope data-theme="x" n-on-init="$persist('theme')"></div>`, {
+            beforeInit: (window) => window.localStorage.setItem("_nagiProp-theme", '"dark"'),
+        });
+        expect(page.window.localStorage.getItem("_nagiProp-theme")).toBe('"dark"');
+        expect(page.warnings).toEqual([]);
+        expect(page.errors.length).toBe(1);
+    });
 });

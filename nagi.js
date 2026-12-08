@@ -306,12 +306,14 @@
             if (cannotStart(st)) return;
             const { scope } = st;
             key ||= `_nagiProp-${prop}`;
+            let stored;
             try {
                 const text = localStorage.getItem(key);
-                if (text) scope[prop] = JSON.parse(text);
+                if (text) stored = { value: JSON.parse(text) };
             } catch (err) {
                 warn("cannot read the stored value of", prop, "\n", err);
             }
+            if (stored) scope[prop] = stored.value;
             let warned = false;
             watch(() => {
                 const value = scope[prop];
