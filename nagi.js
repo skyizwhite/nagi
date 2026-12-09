@@ -140,8 +140,6 @@
         unlink(run);
     };
 
-    const NativePromise = (async () => {})().constructor;
-
     const watch = (fn, el, attr, label = "$watch") => {
         const fail = failedToRun(fn, el, label);
         const run = (cause) => {
@@ -159,7 +157,7 @@
                     unlink(run);
                     try {
                         const value = runWithEl(el, fn, run);
-                        if (value instanceof NativePromise) value.catch((err) => run.gone || fail(err));
+                        if (value instanceof Promise) value.catch((err) => run.gone || fail(err));
                     } catch (err) {
                         fail(err);
                     }
@@ -246,7 +244,7 @@
                     if (!signal.aborted && report("fetchredirect", { url: redirect }, true)) location.assign(redirect);
                     return;
                 }
-                const text = await readText(res.body);
+                const text = await res.text();
                 if (signal.aborted) return;
                 received = true;
                 done = applyResponse(res, text, url);
@@ -411,14 +409,6 @@
         return path + joiner + query + url.slice(hashAt);
     };
 
-    const readText = async (body) => {
-        let text = "";
-        if (!body) return text;
-        const stream = body.pipeThrough(new TextDecoderStream()).getReader();
-        for (let chunk; !(chunk = await stream.read()).done; ) text += chunk.value;
-        return text;
-    };
-
     const fragmentsOf = (text) => {
         const template = document.createElement("template");
         template.innerHTML = text;
@@ -454,7 +444,7 @@
         const old = outer ? [target] : strategy === "inner" ? [...target.children] : [];
         const nodes = outer ? [fragment] : [...fragment.childNodes];
         const roots = nodes.filter((node) => node.nodeType === 1);
-        morphed.push(...cssMorph(roots, old, morphed));
+        morphed.push(...cssMorph(roots, old));
         old.forEach(drop);
         target[{ outer: "replaceWith", inner: "replaceChildren" }[strategy] ?? strategy](...nodes);
         init(roots);
@@ -479,14 +469,13 @@
 
     const unbound = (el, value) => value && (classesOf(value).filter((name) => !stateOf(el).classes?.has(name)).join(" ") || null);
 
-    const cssMorph = (roots, old, earlier) => {
+    const cssMorph = (roots, old) => {
         const byId = new Map();
         old.flatMap((el) => [el, ...el.querySelectorAll("[id]")]).forEach((el) => idOf(el) && !byId.has(idOf(el)) && byId.set(idOf(el), el));
-        const looks = new Map(earlier);
         return roots.flatMap((root) =>
             queryAttr(root, "[id]").flatMap((newEl) => {
                 const oldEl = byId.get(idOf(newEl));
-                return oldEl?.tagName === newEl.tagName ? [[newEl, looks.get(oldEl) ?? looksOf(oldEl)]] : [];
+                return oldEl?.tagName === newEl.tagName ? [[newEl, looksOf(oldEl)]] : [];
             }),
         );
     };
@@ -774,7 +763,7 @@
             const value = fn();
             const mine = ++latest;
             if (typeof value?.then !== "function") return write(value);
-            new NativePromise((resolve, reject) => value.then(resolve, reject))
+            new Promise((resolve, reject) => value.then(resolve, reject))
                 .then((resolved) => mine === latest && !run.gone && runWithEl(el, () => write(resolved), run))
                 .catch((err) => mine === latest && !run.gone && fail(err));
         }, el, /^class(name|list)?$/i.test(main) ? "class" : main, name);
