@@ -264,8 +264,6 @@
             });
     };
 
-    const unkeyed = Symbol();
-
     const send = (method) => (st, url, data, options) => request(st, url, method, data, options);
 
     const helpers = {
@@ -292,7 +290,7 @@
         $debounce(st, fn, ms, options) {
             if (cannotStart(st)) return;
             const el = hostOf(st);
-            const { key = unkeyed, abortable } = options ?? {};
+            const { key, abortable } = options ?? {};
             const signal = abortable && st.abort.signal;
             const timers = (recordOf(el).timers ||= new Map());
             clearTimeout(timers.get(key));
@@ -741,28 +739,23 @@
         return (value) => (el[main] = value === undefined && textual ? "" : value);
     };
 
-    const listen = (el, key, fn, name) => {
+    const listen = (el, key, fn, scope, name) => {
         const [type, ...mods] = key.split(".");
         const unknown = mods.filter((mod) => !/^(prevent|stop|once|window|debounce\d+)$/.test(mod));
         if (unknown.length) warn("unknown modifiers:", unknown, el);
         const delay = +mods.find((mod) => mod.startsWith("debounce"))?.slice(8);
-        const handle = (e) => runWithEl(el, () => fn(e).catch(failedToRun(fn, el, name)));
-        let timer;
+        const handle = (e) => fn(e).catch(failedToRun(fn, el, name));
 
-        const listener = (e) => {
+        const listener = (e) => runWithEl(el, () => {
             if (mods.includes("prevent")) e.preventDefault();
             if (mods.includes("stop")) e.stopPropagation();
-            if (!delay) return handle(e);
-            clearTimeout(timer);
-            timer = setTimeout(() => handle(e), delay);
-        };
+            if (delay) scope.$debounce(() => handle(e), delay, { key: listener });
+            else handle(e);
+        });
 
         const target = mods.includes("window") ? window : el;
         target.addEventListener(type, listener, { once: mods.includes("once") });
-        onDrop(el, () => {
-            target.removeEventListener(type, listener);
-            clearTimeout(timer);
-        });
+        onDrop(el, () => target.removeEventListener(type, listener));
     };
 
     const bindProp = (el, main, sub, fn, name) => {
@@ -792,7 +785,7 @@
         if (kind === "let") return void (el.hasAttribute("n-scope") || error("n-let-* needs n-scope on its element:", el));
         if (kind === "on") {
             if (/^\s*(async\s+)?(\([^)]*\)|[\w$]+)\s*=>/.test(value)) warn("n-on-* runs statements, and this only makes a function:", name, el);
-            return { name, source: `async (e) => {${value}\n}`, start: (fn) => listen(el, rest, fn, name) };
+            return { name, source: `async (e) => {${value}\n}`, start: (fn, scope) => listen(el, rest, fn, scope, name) };
         }
         if (!kind) return;
 
@@ -852,7 +845,7 @@
             const elementNames = stateOf(el).scope ? noNames : namesOf(el, bindings.map(({ written }) => written));
             for (const { name, source, start } of bindings) {
                 const fn = evaluate(source, scope, scope, el, name, true, elementNames);
-                if (fn !== failed) start(fn);
+                if (fn !== failed) start(fn, scope);
             }
             batch.inits.push(el);
         });
