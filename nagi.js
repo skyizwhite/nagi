@@ -140,7 +140,6 @@
         unlink(run);
     };
 
-
     const watch = (fn, el, attr, label = "$watch") => {
         const fail = failedToRun(fn, el, label);
         const run = (cause) => {
