@@ -742,7 +742,7 @@ describe("reads and writes", () => {
     it("drops an abortable debounce when a write starts", async () => {
         const page = await mount(
             `<div n-scope="{ got: [] }">
-                <input id="i" n-on-input="$debounce(() => got = [...got, 'search'], 20, true)">
+                <input id="i" n-on-input="$debounce(() => got = [...got, 'search'], 20, { abortable: true })">
                 <button id="b" n-on-click="$post('/order')"></button>
             </div>`,
             { server: () => "" },
@@ -944,7 +944,7 @@ describe("$abort", () => {
             `<div n-scope="{ got: 0 }">
                 <button id="r" n-on-click="$get('/read')"></button>
                 <button id="stop" n-on-click="$abort()"></button>
-                <input id="i" n-on-input="$debounce(() => got++, 10, true)">
+                <input id="i" n-on-input="$debounce(() => got++, 10, { abortable: true })">
             </div>`,
         );
         page.$("#r").click();
@@ -959,7 +959,7 @@ describe("$abort", () => {
     it("drops the abortable debounces waiting when $abort is called", async () => {
         const page = await mount(`
             <div n-scope="{ got: 0 }">
-                <input id="i" n-on-input="$debounce(() => got++, 10, true)">
+                <input id="i" n-on-input="$debounce(() => got++, 10, { abortable: true })">
                 <button id="stop" n-on-click="$abort()"></button>
             </div>
         `);
@@ -973,7 +973,7 @@ describe("$abort", () => {
         const { page, answers } = await mountWaiting(
             `<div n-scope="{ got: 0 }">
                 <button id="r" n-on-click="$get('/read', null, { timeout: 10 })"></button>
-                <input id="i" n-on-input="$debounce(() => got++, 10, true)">
+                <input id="i" n-on-input="$debounce(() => got++, 10, { abortable: true })">
             </div>`,
         );
         page.$("#r").click();
@@ -1123,7 +1123,7 @@ describe("elements outside any scope", () => {
 
     it("drop an abortable debounce of the element when it makes a request", async () => {
         const page = await mount(
-            `<input id="i" n-on-input="$debounce(() => $get('/late'), 20, true)" n-on-change="$post('/now')">`,
+            `<input id="i" n-on-input="$debounce(() => $get('/late'), 20, { abortable: true })" n-on-change="$post('/now')">`,
             { server: () => "" },
         );
         page.$("#i").dispatchEvent(new page.window.Event("input"));

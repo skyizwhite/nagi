@@ -223,7 +223,7 @@ Every scope has these names. They are not sent with the scope. Names that start 
 
 **`$watch(fn)`.** The watch belongs to the element it is made from and stops when that element is torn down. An async `fn` follows only the names it reads before its first `await`, and must not assign them after it, as with an async binding.
 
-**`$debounce(fn, ms, { key, abortable })`.** Calls from the same attribute or `$watch` count as one, so only the last runs. To choose which calls count as one, pass a `key`: calls from the same element with the same key count as one. `abortable: true` drops a run still waiting when the scope starts a request.
+**`$debounce(fn, ms, { key, abortable })`.** Calls from the same element count as one, so only the last runs. To keep calls apart, pass a `key`: calls from the same element with the same key count as one. `abortable: true` drops a run still waiting when the scope starts a request.
 
 **`$persist(name, key)`.** Call it from `n-on-init`. It sets the name to the stored value, if there is one, and from then on saves the name as JSON whenever it changes. The key is `_nagiProp-<name>` unless given, the same on every page of the origin.
 

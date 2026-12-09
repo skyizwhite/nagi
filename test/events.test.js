@@ -246,19 +246,6 @@ describe("debounce", () => {
         expect(page.scope("#b").ran).toBe(1);
     });
 
-    it("keeps apart the same debounce in two handlers of an element after an await", async () => {
-        const page = await mount(`
-            <div n-scope="{ ran: 0 }">
-                <input id="i" n-on-input="await 0; $debounce(() => ran++, 20)" n-on-change="await 0; $debounce(() => ran++, 20)">
-            </div>
-        `);
-        const input = page.$("#i");
-        input.dispatchEvent(new page.window.Event("input"));
-        input.dispatchEvent(new page.window.Event("change"));
-        await later(50);
-        expect(page.scope("#i").ran).toBe(2);
-    });
-
     it("keeps one debounce of a handler whether or not it awaited first", async () => {
         const page = await mount(`
             <div n-scope="{ ran: 0 }"><input id="i" n-on-input="if ($el.value === 'b') await 0; $debounce(() => ran++, 20)"></div>
@@ -272,19 +259,18 @@ describe("debounce", () => {
         expect(page.scope("#i").ran).toBe(1);
     });
 
-    it("debounces a function bound anew on each call as one", async () => {
+    it("counts calls with no key from the attributes and watchers of one element as one", async () => {
         const page = await mount(`
             <div n-scope="{ got: [] }">
-                <input id="i" n-on-input="const add = (x) => got = [...got, x]; $debounce(add.bind(null, $el.value), 20)">
+                <input id="i" n-on-input="$debounce(() => got = [...got, 'input'], 20)" n-on-change="await 0; $debounce(() => got = [...got, 'change'], 20)"
+                    n-on-init="$watch(() => $debounce(() => got = [...got, 'watch'], 20))">
             </div>
         `);
         const input = page.$("#i");
-        for (const value of ["a", "ab", "abc"]) {
-            input.value = value;
-            input.dispatchEvent(new page.window.Event("input"));
-        }
+        input.dispatchEvent(new page.window.Event("input"));
+        input.dispatchEvent(new page.window.Event("change"));
         await later(50);
-        expect(page.scope("#i").got).toEqual(["abc"]);
+        expect(page.scope("#i").got).toEqual(["change"]);
     });
 
     it("keeps apart calls given different keys, and counts calls given one key as one", async () => {
@@ -317,70 +303,6 @@ describe("debounce", () => {
         expect(page.errors).toEqual([]);
     });
 
-    it("keys a this.$debounce in a .debounce handler by that handler", async () => {
-        const page = await mount(`
-            <div n-scope="{ ran: 0, save() { this.$debounce(() => this.ran++, 10) } }">
-                <input id="i" n-on-input.debounce10="save()" n-on-change.debounce10="save()">
-            </div>
-        `);
-        const input = page.$("#i");
-        input.dispatchEvent(new page.window.Event("input"));
-        input.dispatchEvent(new page.window.Event("change"));
-        await later(50);
-        expect(page.scope("#i").ran).toBe(2);
-    });
-
-    it("keys a this.$debounce in a debounced function by the place the first $debounce came from", async () => {
-        const page = await mount(`
-            <div n-scope="{ ran: 0, save() { this.$debounce(() => this.ran++, 10) } }">
-                <input id="i" n-on-input="$debounce(() => save(), 10)" n-on-change="$debounce(() => save(), 10)">
-            </div>
-        `);
-        const input = page.$("#i");
-        input.dispatchEvent(new page.window.Event("input"));
-        input.dispatchEvent(new page.window.Event("change"));
-        await later(50);
-        expect(page.scope("#i").ran).toBe(2);
-    });
-
-    it("takes abortable as true or in the options", async () => {
-        const page = await mount(
-            `<div id="d" n-scope="{ ran: 0 }">
-                <button id="b" n-on-click="$debounce(() => ran++, 20, true); $debounce(() => ran += 10, 20, { abortable: true }); $debounce(() => ran += 100, 20); $get('/x')"></button>
-            </div>`,
-            { server: () => "" },
-        );
-        page.$("#b").click();
-        await page.settle();
-        await later(40);
-        expect(page.scope("#d").ran).toBe(100);
-    });
-
-    it("keeps a timer for each watcher of an element", async () => {
-        const page = await mount(`
-            <div n-scope="{ got: [] }">
-                <span id="s" n-on-init="$watch(() => $debounce(() => got.push('a'), 10));
-                    $watch(() => $debounce(() => got.push('b'), 10));"></span>
-            </div>
-        `);
-        await page.settle();
-        expect([...page.scope("#s").got].sort()).toEqual(["a", "b"]);
-    });
-
-    it("debounces in a watcher made again by its parent", async () => {
-        const page = await mount(`
-            <div n-scope n-let-q="''" n-let-saved="0">
-                <span id="s" n-on-init="$watch(() => { q; $watch(() => $debounce(() => saved++, 20)) })"></span>
-            </div>
-        `);
-        const scope = page.scope("#s");
-        await later(40);
-        scope.saved = 0;
-        for (const q of ["a", "ab", "abc", "abcd"]) scope.q = q;
-        await later(50);
-        expect(scope.saved).toBe(1);
-    });
-
     it("keeps apart debounces of two elements after an await", async () => {
         const page = await mount(`
             <div n-scope n-let-a="0" n-let-b="0">
@@ -393,34 +315,6 @@ describe("debounce", () => {
         await later(40);
         const scope = page.scope("#x");
         expect([scope.a, scope.b]).toEqual([1, 1]);
-    });
-
-    it("keeps apart debounces of sibling watchers", async () => {
-        const page = await mount(`
-            <div n-scope n-let-a="0" n-let-b="0" n-let-saved="[]">
-                <span id="s" n-on-init="[['a', () => a], ['b', () => b]].forEach(([name, read]) => $watch(() => { read(); $debounce(() => saved.push(name), 20) }))"></span>
-            </div>
-        `);
-        const scope = page.scope("#s");
-        await later(40);
-        scope.saved.length = 0;
-        scope.a = 1;
-        scope.b = 1;
-        await later(50);
-        expect([...scope.saved].sort()).toEqual(["a", "b"]);
-    });
-
-    it("still runs a debounce whose watcher a parent made again without debouncing", async () => {
-        const page = await mount(`
-            <div n-scope n-let-mode="0" n-let-q="''" n-let-saved="0">
-                <span id="s" n-on-init="let last = ''; $watch(() => { mode; $watch(() => { const v = q; if (v !== last) { last = v; $debounce(() => saved++, 20) } }) })"></span>
-            </div>
-        `);
-        const scope = page.scope("#s");
-        scope.q = "x";
-        scope.mode = 1;
-        await later(50);
-        expect(scope.saved).toBe(1);
     });
 
     it("debounces after an await", async () => {
@@ -463,7 +357,7 @@ describe("debounce", () => {
     it("drops a debounce asked to be abortable when a request starts in its scope", async () => {
         const page = await mount(
             `<div n-scope="{ got: [] }">
-                <input id="i" n-on-input="$debounce(() => got = [...got, 'search'], 20, true)">
+                <input id="i" n-on-input="$debounce(() => got = [...got, 'search'], 20, { abortable: true })">
                 <button id="b" n-on-click="$get('/reset')"></button>
             </div>`,
             { server: () => "" },
