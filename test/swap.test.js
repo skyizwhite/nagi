@@ -179,11 +179,14 @@ describe("cleanup", () => {
         expect(page.scope("#d").gone).toEqual([]);
     });
 
-    it("stops the debounce of an element it removed", async () => {
+    it.each([
+        ["n-on-input", "$debounce(() => got = [...got, 'ran'], 30)"],
+        ["n-on-input.debounce30", "got = [...got, 'ran']"],
+    ])("stops the debounce of an element it removed, with %s", async (attr, code) => {
         const page = await mount(
             `<div id="d" n-scope="{ got: [] }">
                 <button id="b" n-on-click="$get('/x')"></button>
-                <div id="target"><input id="i" n-on-input="$debounce(() => got = [...got, 'ran'], 30)"></div>
+                <div id="target"><input id="i" ${attr}="${code}"></div>
             </div>`,
             { server: () => `<div id="target"></div>` },
         );

@@ -15,7 +15,7 @@
         throw new TypeError(`[Nagi] cannot assign to a constant: ${String(key)}`);
     };
 
-    let current = { el: null, run: null, site: null, gen: 0 };
+    let current = { el: null, run: null, gen: 0 };
 
     const within = (context, fn) => {
         const prev = current;
@@ -27,7 +27,7 @@
         }
     };
 
-    const runWithEl = (el, fn, run = null, site = null) => within({ el, run, site, gen: genOf(el) }, fn);
+    const runWithEl = (el, fn, run = null) => within({ el, run, gen: genOf(el) }, fn);
 
     const dispatch = (el, name, opts) => el.dispatchEvent(new CustomEvent(name, { bubbles: true, detail: {}, ...opts }));
 
@@ -46,7 +46,7 @@
 
     const evaluate = (expression, data, thisArg, el, name, bound = false, elementNames = noNames) => {
         try {
-            return new Function("__nagi", "__data", "__element", `with(__nagi) with(__data) with(__element) {return (${expression}\n)}`).call(thisArg, layerOf(data, el, bound && name), data, elementNames);
+            return new Function("__nagi", "__data", "__element", `with(__nagi) with(__data) with(__element) {return (${expression}\n)}`).call(thisArg, layerOf(data, el, bound), data, elementNames);
         } catch (err) {
             error("failed to evaluate:", expression, "\n", err, "in", el, name);
             return failed;
@@ -112,8 +112,8 @@
         return { track, trigger };
     };
 
-    const layerOf = (data, el, site) => {
-        const context = { el, site, gen: genOf(el) };
+    const layerOf = (data, el, bound) => {
+        const context = { el, gen: genOf(el) };
         const helped = scopes.has(data);
         const made = {};
         return new Proxy(made, {
@@ -121,7 +121,7 @@
             get: (_, name) => {
                 if (name === "$el") return el;
                 if (!helped || !helperNames.has(name)) return undefined;
-                if (!site || !Object.hasOwn(helpers, name)) return data[name];
+                if (!bound || !Object.hasOwn(helpers, name)) return data[name];
                 return (made[name] ||= (...args) => within({ ...current, ...context }, () => data[name](...args)));
             },
         });
@@ -140,7 +140,6 @@
         unlink(run);
     };
 
-    let runCount = 0;
     const NativePromise = (async () => {})().constructor;
 
     const watch = (fn, el, attr, label = "$watch") => {
@@ -176,7 +175,6 @@
         };
         Object.assign(run, { el, attr, deps: new Set(), children: [] });
         (recordOf(el).runs ||= new Set()).add(run);
-        run.key = current.run ? `${current.run.key}.${current.run.children.length}` : `run${++runCount}`;
         current.run?.children.push(run);
         run();
         return run;
@@ -266,6 +264,8 @@
             });
     };
 
+    const unkeyed = Symbol();
+
     const send = (method) => (st, url, data, options) => request(st, url, method, data, options);
 
     const helpers = {
@@ -292,14 +292,13 @@
         $debounce(st, fn, ms, options) {
             if (cannotStart(st)) return;
             const el = hostOf(st);
-            const site = current.run?.key ?? current.site ?? "";
-            const { key = `\0${site}`, abortable } = typeof options === "object" && options ? options : { abortable: options };
+            const { key = unkeyed, abortable } = options ?? {};
             const signal = abortable && st.abort.signal;
             const timers = (recordOf(el).timers ||= new Map());
             clearTimeout(timers.get(key));
             timers.set(key, setTimeout(() => {
                 timers.delete(key);
-                if (!signal?.aborted) runWithEl(el, fn, null, site);
+                if (!signal?.aborted) runWithEl(el, fn);
             }, ms));
         },
         $persist(st, prop, key) {
@@ -742,23 +741,28 @@
         return (value) => (el[main] = value === undefined && textual ? "" : value);
     };
 
-    const listen = (el, key, fn, scope, name) => {
+    const listen = (el, key, fn, name) => {
         const [type, ...mods] = key.split(".");
         const unknown = mods.filter((mod) => !/^(prevent|stop|once|window|debounce\d+)$/.test(mod));
         if (unknown.length) warn("unknown modifiers:", unknown, el);
         const delay = +mods.find((mod) => mod.startsWith("debounce"))?.slice(8);
-        const handle = (e) => fn(e).catch(failedToRun(fn, el, name));
+        const handle = (e) => runWithEl(el, () => fn(e).catch(failedToRun(fn, el, name)));
+        let timer;
 
-        const listener = (e) => runWithEl(el, () => {
+        const listener = (e) => {
             if (mods.includes("prevent")) e.preventDefault();
             if (mods.includes("stop")) e.stopPropagation();
-            if (delay) scope.$debounce(() => handle(e), delay);
-            else handle(e);
-        }, null, name);
+            if (!delay) return handle(e);
+            clearTimeout(timer);
+            timer = setTimeout(() => handle(e), delay);
+        };
 
         const target = mods.includes("window") ? window : el;
         target.addEventListener(type, listener, { once: mods.includes("once") });
-        onDrop(el, () => target.removeEventListener(type, listener));
+        onDrop(el, () => {
+            target.removeEventListener(type, listener);
+            clearTimeout(timer);
+        });
     };
 
     const bindProp = (el, main, sub, fn, name) => {
@@ -788,7 +792,7 @@
         if (kind === "let") return void (el.hasAttribute("n-scope") || error("n-let-* needs n-scope on its element:", el));
         if (kind === "on") {
             if (/^\s*(async\s+)?(\([^)]*\)|[\w$]+)\s*=>/.test(value)) warn("n-on-* runs statements, and this only makes a function:", name, el);
-            return { name, source: `async (e) => {${value}\n}`, start: (fn, scope) => listen(el, rest, fn, scope, name) };
+            return { name, source: `async (e) => {${value}\n}`, start: (fn) => listen(el, rest, fn, name) };
         }
         if (!kind) return;
 
@@ -848,7 +852,7 @@
             const elementNames = stateOf(el).scope ? noNames : namesOf(el, bindings.map(({ written }) => written));
             for (const { name, source, start } of bindings) {
                 const fn = evaluate(source, scope, scope, el, name, true, elementNames);
-                if (fn !== failed) start(fn, scope);
+                if (fn !== failed) start(fn);
             }
             batch.inits.push(el);
         });
