@@ -418,3 +418,72 @@ describe("fetchdone", () => {
     });
 });
 
+
+describe("what a helper returns", () => {
+    it("resolves with the detail of fetchdone, after the event", async () => {
+        const page = await mount(
+            `<div id="d" n-scope="{ _seen: null }" n-on-fetchdone="_seen = e.detail"></div><div id="t">old</div>`,
+            { server: () => `<div id="t">new</div>` },
+        );
+        const scope = page.scope("#d");
+        const res = await scope.$post("/x");
+        expect(res).toEqual({ url: "/x", status: 200, swapped: true });
+        expect(scope._seen).toEqual(res);
+    });
+
+    it("resolves with the detail of fetcherr, after the event", async () => {
+        const page = await mount(
+            `<div id="d" n-scope="{ _seen: null }" n-on-fetcherr="_seen = e.detail"></div>`,
+            { server: () => ({ status: 500, body: "no" }) },
+        );
+        const scope = page.scope("#d");
+        const res = await scope.$get("/x", { q: 1 });
+        expect([res.url, res.status, res.text, res.swapped]).toEqual(["/x?q=1", 500, "no", false]);
+        expect(res.err.message).toMatch(/^500/);
+        expect(scope._seen).toEqual(res);
+    });
+
+    it("resolves a request that is aborted with aborted, and one that times out with its error", async () => {
+        const page = await mount(`<div id="d" n-scope></div>`, { server: () => new Promise(() => {}) });
+        const scope = page.scope("#d");
+        const first = scope.$get("/a");
+        const second = scope.$post("/b");
+        const late = scope.$post("/c", {}, { timeout: 5 });
+        expect(await first).toEqual({ url: "/a", aborted: true });
+        expect((await late).err.name).toBe("TimeoutError");
+        scope.$abort();
+        expect(await second).toEqual({ url: "/b", aborted: true });
+    });
+
+    it("resolves with the redirect when fetchredirect is cancelled, and not when it goes", async () => {
+        const page = await mount(
+            `<div id="d" n-scope n-on-fetchredirect="if (cancel) e.preventDefault()"></div>`,
+            { server: () => ({ status: 201, headers: { "n-redirect": "/done" } }), beforeInit: (window) => (window.cancel = true) },
+        );
+        const assign = vi.spyOn(page.window.location, "assign").mockImplementation(() => {});
+        const scope = page.scope("#d");
+        expect(await scope.$post("/x")).toEqual({ url: "/x", status: 201, redirect: "/done" });
+        page.window.cancel = false;
+        let res = "unset";
+        scope.$post("/x").then((value) => (res = value));
+        await page.settle();
+        await later(10);
+        expect(assign).toHaveBeenCalledWith("/done");
+        expect(res).toBe("unset");
+    });
+
+    it("lets a handler send one request after another", async () => {
+        const page = await mount(
+            `<div n-scope><button id="b" n-on-click="for (const n of [1, 2, 3]) { const res = await $post('/x', { n }); if (res.status !== 200) break; }"></button></div>`,
+            { server: (request) => (request.body === "n=2" ? { status: 500 } : "") },
+        );
+        page.$("#b").click();
+        await page.settle();
+        expect(page.requests.map((request) => request.body)).toEqual(["n=1", "n=2"]);
+    });
+
+    it("$submit resolves when the form's request is over", async () => {
+        const page = await mount(`<form id="f" n-scope action="/save" method="post"></form>`, { server: () => "" });
+        expect(await page.scope("#f").$submit(page.$("#f"))).toEqual({ url: "http://localhost/save", status: 200, swapped: false });
+    });
+});

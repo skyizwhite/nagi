@@ -842,15 +842,14 @@ describe("writes at the same time", () => {
         await page.settle();
     });
 
-    it("returns nothing from $fetch", async () => {
-        const { page, answers } = await mountWaiting(
-            `<div n-scope="{ got: [] }"><button id="b" n-on-click="got = [...got, $fetch('/x', 'POST')]"></button></div>`,
-        );
-        page.$("#b").click();
-        page.$("#b").click();
-        expect([...page.scope("#b").got]).toEqual([undefined, undefined]);
-        answers.forEach((answer) => answer(""));
-        await page.settle();
+    it("resolves each $fetch with its own request when they end in another order", async () => {
+        const { page, answers } = await mountWaiting(`<div id="d" n-scope></div>`);
+        const scope = page.scope("#d");
+        const first = scope.$fetch("/a", "POST");
+        const second = scope.$fetch("/b", "POST");
+        answers[1]({ status: 201 });
+        answers[0]("");
+        expect([(await first).url, (await second).status]).toEqual(["/a", 201]);
     });
 
     it("takes options as the fourth argument of $fetch", async () => {
