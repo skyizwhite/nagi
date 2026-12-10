@@ -245,7 +245,15 @@ A request sends only the data you pass:
 
 - GET, HEAD and DELETE put the data in the query string, without files (Nagi warns); other methods send it as the body.
 - Every request has an `n-request: true` header. Nagi sends no other header and no JSON body: it is made for a server of your own that answers with HTML. Send a CSRF token as data, as with `csrf` in [`data-*` attributes](#data--attributes). GET, HEAD and DELETE put it in the query string, so it shows in the URL.
-- The helpers return nothing: the response updates the page, and [events](#events) tell how it went.
+- The helpers return a promise that resolves once the request is over, after its [events](#events): with the `e.detail` of `fetchdone` or `fetcherr`, with `{ url, aborted: true }` for a request aborted before its response arrives, or with `{ url, status, redirect }` when `fetchredirect` is cancelled. It never rejects, and it does not resolve when Nagi goes to the URL of `n-redirect`. Await it to send one request after another:
+
+```html
+<input type="file" multiple
+       n-on-change="for (const file of e.target.files) {
+                      const res = await $post('/upload', { file });
+                      if (res.status !== 200) break;
+                    }">
+```
 
 **`$submit(data, options)`** sends the form of `data`, which is a form, an element inside one, or a submit event, where the browser would send it: to the submitter's `formaction` or else the form's `action`, with its `formmethod` or else the form's `method`. A button passed in is the submitter.
 

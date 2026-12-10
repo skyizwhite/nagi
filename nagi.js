@@ -235,31 +235,38 @@
         const timer = Number.isFinite(timeout) && timeout > 0 && setTimeout(() => controller.abort(late), Math.min(timeout, 2147483647));
         let received = false;
         let done = null;
+        let result = { url, aborted: true };
 
-        fetch(url, { ...fetchInit, signal })
+        return fetch(url, { ...fetchInit, signal })
             .then(async (res) => {
                 const redirect = res.headers.get("n-redirect");
                 if (redirect) {
                     res.body?.cancel();
-                    if (!signal.aborted && report("fetchredirect", { url: redirect }, true)) location.assign(redirect);
+                    if (signal.aborted) return;
+                    if (report("fetchredirect", { url: redirect }, true)) {
+                        location.assign(redirect);
+                        result = null;
+                    } else result = { url, status: res.status, redirect };
                     return;
                 }
                 const text = await res.text();
                 if (signal.aborted) return;
                 received = true;
-                done = applyResponse(res, text, url);
+                result = done = applyResponse(res, text, url);
             })
             .catch((err) => {
                 if (signal.reason === late) err = late;
                 else if (signal.aborted && !received) return;
-                report("fetcherr", { err, url, status: err?.status, text: err?.text, swapped: !!err?.swapped });
+                result = { err, url, status: err?.status, text: err?.text, swapped: !!err?.swapped };
+                report("fetcherr", result);
             })
             .finally(() => {
                 clearTimeout(timer);
                 st.requests.delete(controller);
                 if (!st.requests.size) st.trigger("$fetching");
                 if (done) report("fetchdone", done);
-            });
+            })
+            .then(() => result || new Promise(() => {}));
     };
 
     const send = (method) => (st, url, data, options) => request(st, url, method, data, options);
@@ -273,7 +280,7 @@
         $fetch: request,
         $submit(st, data, options) {
             const to = submitted(data);
-            if (to) request(st, to.url, to.method, data, options);
+            if (to) return request(st, to.url, to.method, data, options);
         },
         $abort(st) {
             st.requests.forEach((controller) => controller.abort());
